@@ -6,7 +6,7 @@ package com.hoshiraflow.domain.model
 enum class TimedDifficulty { FACIL, MEDIO, DIFICIL, EXTREMO }
 
 sealed class TimedModeType {
-    /** Contrarreloj: reloj fijo por dificultad, sin bonus de tiempo, sin Portales/Switch. */
+    /** Contrarreloj: reloj fijo por dificultad, sin bonus de tiempo. */
     data class Resistencia(val difficulty: TimedDifficulty) : TimedModeType()
 
     /** Sprint 60: arranca en 45s, +tiempo por nivel resuelto, techo duro en 60s. */

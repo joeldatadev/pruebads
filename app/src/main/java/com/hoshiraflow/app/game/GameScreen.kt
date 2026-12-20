@@ -65,10 +65,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,10 +98,6 @@ fun GameScreen(
     infiniteSeed: Long? = null,
     infiniteShape: com.hoshiraflow.domain.model.BoardShape? = null,
     dailyEpochDay: Long? = null,
-    portalSeed: Long? = null,
-    portalShape: com.hoshiraflow.domain.model.BoardShape? = null,
-    switchSeed: Long? = null,
-    switchShape: com.hoshiraflow.domain.model.BoardShape? = null,
     masterSeed: Long? = null,
     masterShape: com.hoshiraflow.domain.model.BoardShape? = null,
     isCubeCampaign: Boolean = false,
@@ -119,12 +113,11 @@ fun GameScreen(
     modifier: Modifier = Modifier
 ) {
     val viewModel: GameViewModel = viewModel(
-        key = "level=$levelId-infinite=$infiniteSeed-daily=$dailyEpochDay-portal=$portalSeed-switch=$switchSeed-master=$masterSeed-surface=$surfaceShapeIndex-isurface=$infiniteSurfaceSeed-timed=$timedModeType-tseed=$timedSeed-ishape=$infiniteShape-pshape=$portalShape-sshape=$switchShape-mshape=$masterShape",
+        key = "level=$levelId-infinite=$infiniteSeed-daily=$dailyEpochDay-master=$masterSeed-surface=$surfaceShapeIndex-isurface=$infiniteSurfaceSeed-timed=$timedModeType-tseed=$timedSeed-ishape=$infiniteShape-mshape=$masterShape",
         factory = GameViewModelFactory(levelRepository, progressRepository, dailyChallengeRepository)
     )
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
-    val hapticFeedback = LocalHapticFeedback.current
     val hapticController = remember { HapticController(context) }
 
     // La pausa vive en el ViewModel: congela el reloj cronometrado y el "Tiempo:" del nivel.
@@ -198,11 +191,9 @@ fun GameScreen(
         hapticController.enabled = settings.hapticsEnabled
     }
 
-    LaunchedEffect(levelId, infiniteSeed, dailyEpochDay, portalSeed, switchSeed, masterSeed, isCubeCampaign, isEmptyCube, surfaceShapeIndex, infiniteSurfaceSeed, timedModeType, timedSeed) {
+    LaunchedEffect(levelId, infiniteSeed, dailyEpochDay, masterSeed, isCubeCampaign, isEmptyCube, surfaceShapeIndex, infiniteSurfaceSeed, timedModeType, timedSeed) {
         val selectedShape: com.hoshiraflow.domain.model.BoardShape? = when {
             infiniteSeed != null -> infiniteShape
-            portalSeed != null -> portalShape
-            switchSeed != null -> switchShape
             masterSeed != null -> masterShape
             else -> null
         }
@@ -214,8 +205,6 @@ fun GameScreen(
             isEmptyCube -> viewModel.loadDuoCube(levelId)
             isCubeCampaign -> viewModel.loadCubeLevel(levelId)
             infiniteSeed != null -> viewModel.loadInfiniteLevel(levelId, infiniteSeed, selectedShape)
-            portalSeed != null -> viewModel.loadPortalLevel(levelId, portalSeed, selectedShape)
-            switchSeed != null -> viewModel.loadSwitchLevel(levelId, switchSeed, selectedShape)
             masterSeed != null -> viewModel.loadMasterLevel(levelId, masterSeed, selectedShape)
             else -> viewModel.loadLevel(levelId)
         }
@@ -392,24 +381,7 @@ fun GameScreen(
                                 val afterBoard = viewModel.uiState.value.board
                                 val afterLen = color?.let { afterBoard?.paths?.get(it)?.size } ?: 0
 
-                                if (afterLen > beforeLen && color != null && beforeBoard != null && afterBoard != null) {
-                                    val newCells = afterBoard.paths[color]!!.takeLast(afterLen - beforeLen)
-
-                                    var portalJumped = false
-                                    var switchActivated = false
-
-                                    newCells.forEach { cell ->
-                                        val type = afterBoard.cellTypes[cell]
-                                        if (type is CellType.Portal) portalJumped = true
-                                        if (type is CellType.Switch) switchActivated = true
-                                    }
-
-                                    if (portalJumped) {
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    } else if (switchActivated) {
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-
+                                if (afterLen > beforeLen && color != null) {
                                     hapticController.onCellAdded(afterLen)
                                 }
                             },
@@ -580,7 +552,7 @@ private fun BoardLayers(
                 listOf(targetCell)
             } else {
                 // El dedo saltó varias caras en un solo evento de drag: rellena con el
-                // camino más corto entre caras (BFS corto, igual que un salto de portal).
+                // camino más corto entre caras (BFS corto).
                 surface.pathBetween(startCell, targetCell, maxLen = 4)
             }
         }
@@ -696,8 +668,6 @@ private fun BoardLayers(
 
                         dragPosition = down.position
 
-                        var portalLockedCell: Cell? = null
-
                         try {
                         drag(down.id) { change ->
                             change.consume()
@@ -713,16 +683,6 @@ private fun BoardLayers(
                                     return@drag
                                 }
 
-                                if (portalLockedCell != null) {
-                                    if (targetCell == portalLockedCell) {
-                                        return@drag
-                                    } else if (targetCell.isAdjacentTo(portalLockedCell!!)) {
-                                        portalLockedCell = null
-                                    } else {
-                                        return@drag
-                                    }
-                                }
-
                                 val livePath = currentBoardState.paths[color]
                                 val head = livePath?.lastOrNull() ?: lastTrackedCell
 
@@ -730,17 +690,7 @@ private fun BoardLayers(
                                     val steps = crossedCellsFrom(head, targetCell)
                                     val validSteps = steps.filter { currentBoardState.cellTypes[it] != CellType.Void }
                                     if (validSteps.isNotEmpty()) {
-                                        val beforeLen = currentBoardState.paths[color]?.size ?: 0
                                         onDrag(validSteps)
-
-                                        val afterBoard = currentBoardState
-                                        val afterLen = afterBoard.paths[color]?.size ?: 0
-                                        if (afterLen > beforeLen + 1) {
-                                            val lastCell = afterBoard.paths[color]?.lastOrNull()
-                                            if (lastCell != null && afterBoard.cellTypes[lastCell] is CellType.Portal) {
-                                                portalLockedCell = lastCell
-                                            }
-                                        }
 
                                         lastTrackedCell = targetCell
                                     }
@@ -850,7 +800,6 @@ private fun DrawScope.drawGrid(
             val type = board.cellTypes[cell] ?: CellType.Empty
             val left = col * cellWidth
             val top = row * cellHeight
-            val center = Offset(left + cellWidth / 2f, top + cellHeight / 2f)
 
             when (type) {
                 CellType.Void -> {
@@ -881,104 +830,6 @@ private fun DrawScope.drawGrid(
                         end = Offset(left + paddingX, top + cellHeight - paddingY),
                         strokeWidth = 3f
                     )
-                }
-                is CellType.Portal -> {
-                    val portalColors = listOf(
-                        Color(0xFF8B5CF6),
-                        Color(0xFFEC4899),
-                        Color(0xFF06B6D4),
-                        Color(0xFFF59E0B)
-                    )
-                    val portalColor = portalColors[type.portalId % portalColors.size]
-
-                    val isOccupied = board.isCellOccupiedByAnyColor(cell) != null
-                    val pulseAlpha = if (isOccupied) 0.5f else 0.3f
-                    val pulseRadius = if (isOccupied) cellSize * 0.45f else cellSize * 0.42f
-
-                    drawCircle(
-                        color = portalColor.copy(alpha = pulseAlpha),
-                        radius = pulseRadius,
-                        center = center
-                    )
-
-                    drawCircle(
-                        color = portalColor,
-                        radius = cellSize * 0.35f,
-                        center = center,
-                        style = Stroke(width = cellSize * 0.08f)
-                    )
-
-                    drawCircle(
-                        color = portalColor.copy(alpha = 0.6f),
-                        radius = cellSize * 0.15f,
-                        center = center
-                    )
-
-                    if (isOccupied) {
-                        for (i in 0 until 4) {
-                            val angle = (i * 90) * (Math.PI / 180).toFloat()
-                            val offset = Offset(
-                                kotlin.math.cos(angle) * cellSize * 0.25f,
-                                kotlin.math.sin(angle) * cellSize * 0.25f
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.6f),
-                                radius = 1.5f,
-                                center = center + offset
-                            )
-                        }
-                    }
-                }
-                is CellType.Switch -> {
-                    val targetColor = type.targetColor.toComposeColor()
-                    val isOccupied = board.isCellOccupiedByAnyColor(cell) != null
-
-                    drawCircle(
-                        color = if (isOccupied) Color(0xFF475569) else Color(0xFF334155),
-                        radius = if (isOccupied) cellSize * 0.42f else cellSize * 0.4f,
-                        center = center
-                    )
-
-                    drawCircle(
-                        color = targetColor.copy(alpha = if (isOccupied) 0.6f else 0.4f),
-                        radius = cellSize * 0.32f,
-                        center = center,
-                        style = Stroke(width = cellSize * 0.1f)
-                    )
-
-                    drawCircle(
-                        color = targetColor,
-                        radius = cellSize * 0.12f,
-                        center = center
-                    )
-
-                    for (i in 0 until 6) {
-                        val angle = (i * 60) * (Math.PI / 180).toFloat()
-                        val length = if (isOccupied) 0.25f else 0.22f
-                        val start = center + Offset(
-                            kotlin.math.cos(angle) * cellSize * 0.12f,
-                            kotlin.math.sin(angle) * cellSize * 0.12f
-                        )
-                        val end = center + Offset(
-                            kotlin.math.cos(angle) * cellSize * length,
-                            kotlin.math.sin(angle) * cellSize * length
-                        )
-                        drawLine(
-                            color = targetColor,
-                            start = start,
-                            end = end,
-                            strokeWidth = if (isOccupied) 5f else 4f,
-                            cap = StrokeCap.Round
-                        )
-                    }
-
-                    if (isOccupied) {
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.5f),
-                            radius = cellSize * 0.04f,
-                            center = center + Offset(cellSize * 0.15f, -cellSize * 0.15f)
-                        )
-                    }
                 }
                 CellType.Empty -> { }
             }
@@ -1069,13 +920,7 @@ private fun DrawScope.drawPaths(
         val isActiveDrag = color == activeColor && dragPosition != null && cells.isNotEmpty()
         if (cells.size < 2 && !isActiveDrag) return@forEach
 
-        var currentColor = color
-        val firstType = board.cellTypes[cells.first()]
-        if (firstType is CellType.Switch) {
-            currentColor = firstType.targetColor
-        }
-
-        var currentPath = pathMap.getOrPut(pathCount++) { Path() }
+        val currentPath = pathMap.getOrPut(pathCount++) { Path() }
         currentPath.rewind()
 
         var pathHasPoints = false
@@ -1085,48 +930,19 @@ private fun DrawScope.drawPaths(
             pathHasPoints = true
         }
 
-        var pathColor = currentColor
+        val pathColor = color
 
         for (i in 1 until cells.size) {
             val prevCell = cells[i - 1]
             val cell = cells[i]
-            val isPortalJump = when (board.topology) {
-                com.hoshiraflow.domain.model.BoardTopology.CUBE -> {
-                    !(prevCell.isAdjacentTo(cell) ||
-                            com.hoshiraflow.domain.util.CubeEdgeMap.areAdjacent(prevCell, cell, board.rows, board.cubeBlocks))
-                }
-                com.hoshiraflow.domain.model.BoardTopology.SURFACE -> {
-                    !(board.surface?.isAdjacent(prevCell, cell) == true)
-                }
-                else -> !prevCell.isAdjacentTo(cell)
-            }
-
-            if (currentColor != pathColor || isPortalJump) {
-                if (pathHasPoints) {
-                    strokePath(currentPath, pathColor)
-                }
-
-                currentPath = pathMap.getOrPut(pathCount++) { Path() }
-                currentPath.rewind()
-
-                val startCenter = if (isPortalJump) {
-                    cellCenter(cell, cellWidth, cellHeight, cellSize, board, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
-                } else {
-                    cellCenter(prevCell, cellWidth, cellHeight, cellSize, board, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
-                }
-
-                currentPath.moveTo(startCenter.x, startCenter.y)
-                pathColor = currentColor
-            }
-
             val center = cellCenter(cell, cellWidth, cellHeight, cellSize, board, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
             
-            if (board.topology == com.hoshiraflow.domain.model.BoardTopology.CUBE && !isPortalJump) {
+            if (board.topology == com.hoshiraflow.domain.model.BoardTopology.CUBE) {
                 val edgePoint = calculateCubeEdgeMidPoint(prevCell, cell, board.rows, cellSize, cubeOriginX, cubeOriginY)
                 if (edgePoint != null) {
                     currentPath.lineTo(edgePoint.x, edgePoint.y)
                 }
-            } else if (board.topology == com.hoshiraflow.domain.model.BoardTopology.SURFACE && !isPortalJump && surfaceGeometry != null) {
+            } else if (board.topology == com.hoshiraflow.domain.model.BoardTopology.SURFACE && surfaceGeometry != null) {
                 val edgePoint = calculateSurfaceEdgeMidPoint(prevCell, cell, surfaceGeometry)
                 if (edgePoint != null) {
                     currentPath.lineTo(edgePoint.x, edgePoint.y)
@@ -1135,27 +951,10 @@ private fun DrawScope.drawPaths(
 
             currentPath.lineTo(center.x, center.y)
             pathHasPoints = true
-
-            val cellType = board.cellTypes[cell]
-            if (cellType is CellType.Switch) {
-                currentColor = cellType.targetColor
-            }
         }
 
         if (isActiveDrag) {
             val lastCell = cells.last()
-
-            if (currentColor != pathColor) {
-                if (pathHasPoints) {
-                    strokePath(currentPath, pathColor)
-                }
-
-                currentPath = pathMap.getOrPut(pathCount++) { Path() }
-                currentPath.rewind()
-                val lastCenter = cellCenter(lastCell, cellWidth, cellHeight, cellSize, board, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
-                currentPath.moveTo(lastCenter.x, lastCenter.y)
-                pathColor = currentColor
-            }
 
             val lastCenter = cellCenter(lastCell, cellWidth, cellHeight, cellSize, board, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
             val dx = dragPosition.x - lastCenter.x

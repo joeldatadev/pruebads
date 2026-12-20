@@ -65,7 +65,7 @@ class ValidateMoveUseCaseTest {
 
     @Test
     fun `invalido al tocar un nodo de otro color aunque compartan pairId por defecto`() {
-        // Regresión: generadores Portal/Switch/Challenge dejaban pairId = 0 en todos los nodos.
+        // Regresión: generadores (p. ej. Challenge) dejaban pairId = 0 en todos los nodos.
         val board = Board(
             rows = 3,
             cols = 3,
@@ -80,17 +80,6 @@ class ValidateMoveUseCaseTest {
         val result = validateMove(board, PuzzleColor.RED, Cell(0, 2))
 
         assertEquals(ValidateMoveUseCase.Result.Invalid, result)
-    }
-
-    @Test
-    fun `permite cerrar el par propio aunque el color activo haya mutado por un Switch`() {
-        // Tras un Switch el color activo cambia (BLUE) pero el trazo nació en un nodo RED.
-        val board = testBoard(
-            paths = mapOf(PuzzleColor.BLUE to listOf(Cell(0, 0), Cell(1, 0), Cell(2, 0), Cell(2, 1)))
-        )
-        val result = validateMove(board, PuzzleColor.BLUE, Cell(2, 2)) // nodo RED, mismo pairId
-
-        assertTrue(result is ValidateMoveUseCase.Result.Extend)
     }
 
     @Test

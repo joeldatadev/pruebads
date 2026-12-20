@@ -6,10 +6,8 @@ package com.hoshiraflow.domain.usecase
  * Centraliza "qué generador toca ahora" para los modos cronometrados, para no
  * repetir esa lógica en Resistencia y Sprint 60.
  *
- * IMPORTANTE: nunca usa GenerateMasterLevelUseCase. Modo Maestro combina Portales
- * y Switch por diseño (ver GenerateMasterLevelUseCase), y ambas mecánicas quedan
- * explícitamente fuera de los modos cronometrados — por eso tampoco se usan
- * GeneratePortalLevelUseCase ni GenerateSwitchLevelUseCase directamente.
+ * IMPORTANTE: nunca usa GenerateMasterLevelUseCase (tableros demasiado grandes
+ * para jugarse bajo presión de tiempo).
  *
  * Los tableros de Cubo usan n=3 (la cara más chica que genera GenerateCubeLevelUseCase,
  * 3 colores) para que no se vuelvan lentos de resolver bajo presión de tiempo.

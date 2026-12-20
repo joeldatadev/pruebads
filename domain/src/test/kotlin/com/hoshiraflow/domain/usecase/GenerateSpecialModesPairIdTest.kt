@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Regresión: los generadores Portal, Switch y Challenge deben asignar un pairId único
+ * Regresión: el generador Challenge debe asignar un pairId único
  * por par (ambos extremos iguales, pares distintos diferentes y nunca 0).
  */
 class GenerateSpecialModesPairIdTest {
@@ -24,20 +24,6 @@ class GenerateSpecialModesPairIdTest {
             assertEquals("$etiqueta: pairId $id mezcla colores", 1, nodos.map { it.color }.distinct().size)
         }
         assertEquals("$etiqueta: pairIds repetidos entre pares", board.nodes.size / 2, porPair.size)
-    }
-
-    @Test
-    fun `Portal asigna pairId unico por par`() {
-        for (seed in seeds) for (i in indices) {
-            assertPairIdsValidos(GeneratePortalLevelUseCase().invoke(seed, i), "Portal seed=$seed idx=$i")
-        }
-    }
-
-    @Test
-    fun `Switch asigna pairId unico por par`() {
-        for (seed in seeds) for (i in indices) {
-            assertPairIdsValidos(GenerateSwitchLevelUseCase().invoke(seed, i), "Switch seed=$seed idx=$i")
-        }
     }
 
     @Test

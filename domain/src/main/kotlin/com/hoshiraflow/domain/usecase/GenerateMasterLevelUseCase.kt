@@ -10,8 +10,8 @@ import kotlin.random.Random
 
 /**
  * Generador de niveles "Maestros".
- * Combina todas las mecánicas especiales: Portales, Interruptores de Color y Bloqueos.
- * Asegura la solvencia al integrar saltos y mutaciones en el algoritmo del camino Hamiltoniano.
+ * Tableros más grandes y con más colores que el modo procedural, con forma opcional.
+ * Asegura la solvencia generando primero un camino Hamiltoniano completo.
  */
 class GenerateMasterLevelUseCase {
 
@@ -42,24 +42,8 @@ class GenerateMasterLevelUseCase {
                 defaultColors
             }
             
-            // 1. Colocar Portales primero (definen la topología del salto, eligiendo de celdas no Void)
-            val allCells = (0 until rows).flatMap { r -> (0 until cols).map { c -> Cell(r, c) } }
-                .filter { cellTypes[it] != CellType.Void }
-                .shuffled(random)
-                val portalPair = allCells.take(2)
-            if (portalPair.size < 2 || portalPair[0].isAdjacentTo(portalPair[1])) {
-                attempt++
-                continue
-            }
-            
-            val p1 = portalPair[0]
-            val p2 = portalPair[1]
-            cellTypes[p1] = CellType.Portal(0)
-            cellTypes[p2] = CellType.Portal(0)
-            val portalConnections = mapOf(p1 to p2, p2 to p1)
-
-            // 2. Encontrar camino que use el portal
-            val path = findHamiltonianPath(rows, cols, cellTypes, portalConnections, random, 500)
+            // 1. Encontrar un camino Hamiltoniano que cubra todo el tablero
+            val path = findHamiltonianPath(rows, cols, cellTypes, random, 500)
             
             val targetCellsCount = rows * cols - voidCount
 
@@ -68,25 +52,11 @@ class GenerateMasterLevelUseCase {
                 continue
             }
 
-            // 3. Dividir en segmentos
+            // 2. Dividir en segmentos
             val segments = splitIntoSegments(path, numColors, random)
             val nodes = mutableListOf<Node>()
             
-            // 4. Inyectar Interruptores de Color en segmentos largos
-            val switchSegmentIdx = segments.indexOfFirst { it.size > 4 }
-            if (switchSegmentIdx != -1) {
-                val segment = segments[switchSegmentIdx]
-                val switchIdx = random.nextInt(1, segment.size - 1)
-                val switchCell = segment[switchIdx]
-                
-                // Evitar pisar portales con interruptores
-                if (cellTypes[switchCell] !is CellType.Portal) {
-                    val targetColor = PuzzleColor.entries[(switchSegmentIdx + 1) % PuzzleColor.entries.size]
-                    cellTypes[switchCell] = CellType.Switch(targetColor)
-                }
-            }
-
-            // 5. Asignar Nodos
+            // 3. Asignar Nodos
             segments.forEachIndexed { i, segment ->
                 val baseColor = PuzzleColor.entries[i % PuzzleColor.entries.size]
                 val pairId = i + 1
@@ -114,7 +84,6 @@ class GenerateMasterLevelUseCase {
         rows: Int,
         cols: Int,
         cellTypes: Map<Cell, CellType>,
-        portalConnections: Map<Cell, Cell>,
         random: Random,
         maxAttempts: Int
     ): List<Cell> {
@@ -138,30 +107,20 @@ class GenerateMasterLevelUseCase {
                     val n = Cell(current.row + dr, current.col + dc)
                     if (n.row in 0 until rows && n.col in 0 until cols && cellTypes[n] != CellType.Void && n !in visited) n else null
                 }
-                val portalJump = portalConnections[current]?.takeIf { it !in visited && cellTypes[it] != CellType.Void }
-                
-                val allCandidates = (normalCandidates + listOfNotNull(portalJump))
+
+                val allCandidates = normalCandidates
                     .shuffled(random)
                     .sortedBy { cell ->
-                        var count = directions.count { (dr, dc) ->
+                        directions.count { (dr, dc) ->
                             val n = Cell(cell.row + dr, cell.col + dc)
                             n.row in 0 until rows && n.col in 0 until cols && cellTypes[n] != CellType.Void && n !in visited
                         }
-                        portalConnections[cell]?.let { if (it !in visited && cellTypes[it] != CellType.Void) count++ }
-                        count
                     }
 
                 if (allCandidates.isEmpty()) break
                 val next = allCandidates.first()
                 visited.add(next)
                 path.add(next)
-                
-                portalConnections[next]?.let { dest ->
-                    if (dest !in visited && cellTypes[dest] != CellType.Void) {
-                        visited.add(dest)
-                        path.add(dest)
-                    }
-                }
             }
             if (path.size == totalCells) return path
         }

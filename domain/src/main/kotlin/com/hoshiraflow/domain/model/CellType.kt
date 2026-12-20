@@ -15,10 +15,4 @@ sealed class CellType {
 
     /** Celda fuera de los límites de la forma del nivel (no jugable). */
     data object Void : CellType()
-
-    /** Portal que transporta el camino a otra celda con el mismo portalId. */
-    data class Portal(val portalId: Int) : CellType()
-
-    /** Interruptor que cambia el color del camino activo al targetColor. */
-    data class Switch(val targetColor: PuzzleColor) : CellType()
 }

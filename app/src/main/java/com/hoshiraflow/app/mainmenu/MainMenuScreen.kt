@@ -43,14 +43,6 @@ private val InfiniteGradient = Brush.linearGradient(
     colors = listOf(Color(0xFF0FB5AE), Color(0xFF146C94))
 )
 
-private val PortalGradient = Brush.linearGradient(
-    colors = listOf(Color(0xFF8B5CF6), Color(0xFF06B6D4))
-)
-
-private val SwitchGradient = Brush.linearGradient(
-    colors = listOf(Color(0xFFF59E0B), Color(0xFFEC4899))
-)
-
 private val MasterGradient = Brush.linearGradient(
     colors = listOf(Color(0xFFFFD700), Color(0xFF990000))
 )
@@ -69,8 +61,6 @@ fun MainMenuScreen(
     onCampaignSelected: () -> Unit,
     onDailyChallengeSelected: () -> Unit,
     onSettingsSelected: () -> Unit,
-    onPortalModeSelected: (com.hoshiraflow.domain.model.BoardShape?) -> Unit = {},
-    onSwitchModeSelected: (com.hoshiraflow.domain.model.BoardShape?) -> Unit = {},
     onMasterModeSelected: (com.hoshiraflow.domain.model.BoardShape?) -> Unit = {},
     onInfiniteModeSelected: (com.hoshiraflow.domain.model.BoardShape?) -> Unit = {},
     onCubeModeSelected: () -> Unit = {},
@@ -235,29 +225,6 @@ fun MainMenuScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Grid Row 2: Modo Portales | Modo Interruptores
-        Row(modifier = Modifier.fillMaxWidth()) {
-            SmallMenuCard(
-                title = "Modo Portales",
-                modifier = Modifier.weight(1f),
-                icon = Icons.Filled.VpnKey,
-                gradient = PortalGradient,
-                onClick = { onPortalModeSelected(selectedShape) }
-            )
-            
-            Spacer(modifier = Modifier.width(16.dp))
-
-            SmallMenuCard(
-                title = "Modo Interruptores",
-                modifier = Modifier.weight(1f),
-                icon = Icons.Filled.Tune,
-                gradient = SwitchGradient,
-                onClick = { onSwitchModeSelected(selectedShape) }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
         // Card 6: Modo Maestro / Caos (Full-width premium Gold/Crimson card)
         Box(
             modifier = Modifier
@@ -289,7 +256,7 @@ fun MainMenuScreen(
 
                     Column {
                         Text(text = "Modo Maestro (Caos)", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text(text = "Combinación extrema de mecánicas", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                        Text(text = "Tableros grandes y muchos colores", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
                     }
                 }
                 Icon(Icons.Filled.MilitaryTech, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))

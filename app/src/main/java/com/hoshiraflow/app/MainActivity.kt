@@ -51,8 +51,6 @@ private sealed class Screen {
     object LevelSelection : Screen()
     data class Campaign(val levelId: Int) : Screen()
     data class Infinite(val index: Int, val seed: Long, val shape: com.hoshiraflow.domain.model.BoardShape? = null) : Screen()
-    data class Portal(val index: Int, val seed: Long, val shape: com.hoshiraflow.domain.model.BoardShape? = null) : Screen()
-    data class Switch(val index: Int, val seed: Long, val shape: com.hoshiraflow.domain.model.BoardShape? = null) : Screen()
     data class Master(val index: Int, val seed: Long, val shape: com.hoshiraflow.domain.model.BoardShape? = null) : Screen()
     object CubeLevelSelection : Screen()
     data class CubeCampaign(val levelId: Int) : Screen()
@@ -151,50 +149,6 @@ class MainActivity : ComponentActivity() {
                                             val h = current.shape?.height ?: 7
                                             proceedOrShowAd(w, h) {
                                                 screen = Screen.Infinite(current.index + 1, System.currentTimeMillis(), current.shape)
-                                            }
-                                        },
-                                        onBackToLevelSelect = { screen = Screen.LevelSelection },
-                                        onLevelRestarted = { onRestarted() },
-                                        onGoToMainMenu = { screen = Screen.MainMenu }
-                                    )
-                                }
-                                is Screen.Portal -> {
-                                    BackHandler { screen = Screen.LevelSelection }
-                                    GameScreen(
-                                        levelId = current.index,
-                                        levelRepository = levelRepository,
-                                        progressRepository = progressRepository,
-                                        dailyChallengeRepository = dailyChallengeRepository,
-                                        settingsRepository = settingsRepository,
-                                        portalSeed = current.seed,
-                                        portalShape = current.shape,
-                                        onNextLevel = {
-                                            val w = current.shape?.width ?: 7
-                                            val h = current.shape?.height ?: 7
-                                            proceedOrShowAd(w, h) {
-                                                screen = Screen.Portal(current.index + 1, System.currentTimeMillis(), current.shape)
-                                            }
-                                        },
-                                        onBackToLevelSelect = { screen = Screen.LevelSelection },
-                                        onLevelRestarted = { onRestarted() },
-                                        onGoToMainMenu = { screen = Screen.MainMenu }
-                                    )
-                                }
-                                is Screen.Switch -> {
-                                    BackHandler { screen = Screen.LevelSelection }
-                                    GameScreen(
-                                        levelId = current.index,
-                                        levelRepository = levelRepository,
-                                        progressRepository = progressRepository,
-                                        dailyChallengeRepository = dailyChallengeRepository,
-                                        settingsRepository = settingsRepository,
-                                        switchSeed = current.seed,
-                                        switchShape = current.shape,
-                                        onNextLevel = {
-                                            val w = current.shape?.width ?: 7
-                                            val h = current.shape?.height ?: 7
-                                            proceedOrShowAd(w, h) {
-                                                screen = Screen.Switch(current.index + 1, System.currentTimeMillis(), current.shape)
                                             }
                                         },
                                         onBackToLevelSelect = { screen = Screen.LevelSelection },
@@ -395,12 +349,6 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onDailyChallengeSelected = { screen = Screen.Daily },
                                     onSettingsSelected = { screen = Screen.Settings },
-                                    onPortalModeSelected = { shape ->
-                                        screen = Screen.Portal(index = 1, seed = System.currentTimeMillis(), shape = shape)
-                                    },
-                                    onSwitchModeSelected = { shape ->
-                                        screen = Screen.Switch(index = 1, seed = System.currentTimeMillis(), shape = shape)
-                                    },
                                     onMasterModeSelected = { shape ->
                                         screen = Screen.Master(index = 1, seed = System.currentTimeMillis(), shape = shape)
                                     },

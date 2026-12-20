@@ -4,10 +4,8 @@
 
 Fuera de alcance por decisión del equipo: anuncios (AdFrequencyController, IDs AdMob, UMP/GDPR), firma de release, AGP/Compose. No se tocan los commits de Fase 1 (9a0bd66, 1f649b0, c4fa956); este parche no modifica ninguno de sus archivos.
 
-### Switch (GameViewModel)
-- **Bug:** al pisar un interruptor, `onDragBatch` cambiaba `activeColor` al color del switch y se re-llamaba a sí mismo. El path sigue guardado bajo el color dueño, así que `validateMove(board, colorNuevo, …)` veía un path vacío → todo `Invalid` (trazo congelado + vibración de rechazo), y `drawPaths` dejaba de pintar la cola del dedo (`color != activeColor`).
-- **Fix:** `MutateColor` se trata como `Extend`; el color del interruptor es solo visual (ya lo deriva `drawPaths` recorriendo las celdas). Deshacer (`Retreat`/recorte al tocar), borrar (`clearColorPath`, que ahora también limpia `activeColor`) y reiniciar (`restartLevel`, que ahora limpia `activeColor` y la pausa) quedan consistentes.
-- Test: `SwitchPathContractTest`.
+### Switch (GameViewModel) — RETIRADO
+- El modo Switch (y Portal) se eliminó por completo; ver «Retiro de Switch y Portal» al final. El fix de `activeColor` descrito aquí en su momento ya no aplica.
 
 ### Timed (Resistencia / Sprint 60)
 - **Bonus de Sprint perdido:** el bucle del reloj sobrescribía `timedRemainingMs` con su copia local y borraba el bonus de `advanceTimedMode`. Ahora el reloj es `TimedCountdown` (dominio, puro): descuenta tiempo real (delta de `elapsedRealtime`), el bonus respeta el techo y `elapsed` no retrocede (la dificultad de Sprint se calculaba como `cap - remaining`, que con bonus bajaba).
@@ -37,7 +35,7 @@ Fuera de alcance por decisión del equipo: anuncios (AdFrequencyController, IDs 
 5. BackHandler en `TimedMode` no confirma salida pese al comentario.
 
 ### Pruebas
-- Nuevas: `TimedCountdownTest` (6), `SwitchPathContractTest` (3). Ejecutar: `./gradlew :domain:test`.
+- Nuevas: `TimedCountdownTest` (6) (`SwitchPathContractTest` se eliminó con el modo). Ejecutar: `./gradlew :domain:test`.
 - Sin compilar en este entorno (sin Android SDK/Kotlin): revisar con `./gradlew :app:assembleDebug` antes de fusionar.
 
 ## Fase 3 · Pulido de jugabilidad (rama `fix/fase-3-pulido`, sobre Fase 2)
@@ -51,10 +49,21 @@ Base de validación: `integracion-fase-2` (Fase 1 + Fase 2) compiló y pasó `:d
 5. **Confirmación al salir en TimedMode** (`GameScreen`): botón atrás y las salidas del menú de pausa (Niveles / Menú principal) muestran un diálogo; el reloj se pausa mientras está abierto y "Seguir jugando" reanuda (si el jugador ya estaba en pausa, se queda en pausa). Con la partida terminada no se pregunta.
 
 ### Warnings
-- `GameScreen`: 6 `.toFloat()` redundantes (portales/switch en `drawGrid`) y 2 `!!` innecesarios sobre `Offset` (`dragPosition`, `clampedEnd`).
+- `GameScreen`: 6 `.toFloat()` redundantes (en `drawGrid`) y 2 `!!` innecesarios sobre `Offset` (`dragPosition`, `clampedEnd`).
 - `LevelCompleteOverlay`: `Icons.AutoMirrored.Filled.ArrowForward`.
 
 ### Pendiente
 - Curvas `quadraticTo/cubicTo` (lote visual).
 - Otros `Icons.Filled.ArrowBack` deprecados en las pantallas de selección (no listados en el build; mismo arreglo).
 - `BackHandler` de `MainActivity` en TimedMode queda como respaldo (partida terminada); su comentario está desactualizado.
+
+## Retiro de los modos Switch y Portal (rama `tmp/remove-switch-portal`, sobre `2e25213`)
+
+Decisión de producto: se eliminan por completo los modos **Switch** (interruptores de color) y **Portal** (teletransporte). Se conservan campaña, Timed, Challenge, Maestro, cubo y superficie.
+
+- **Dominio:** borrados `GenerateSwitchLevelUseCase`, `GeneratePortalLevelUseCase` y `SwitchPathContractTest`. `CellType` ya no tiene `Portal` ni `Switch`; `ValidateMoveUseCase` pierde la rama de portales/interruptores y el resultado `MutateColor`.
+- **Maestro:** deja de colocar portales e interruptores; ahora es un tablero Hamiltoniano más grande (6x6/7x7 o forma elegida) con más colores. Su menú y su flujo no cambian.
+- **App:** `Screen.Portal`/`Screen.Switch`, `loadPortalLevel`/`loadSwitchLevel`, parámetros `portalSeed/portalShape/switchSeed/switchShape` de `GameScreen` (y su `key`/`LaunchedEffect`), el bloqueo de portal en el gesto, el dibujo de portales/interruptores y las tarjetas del menú principal. `SettingsScreen` (`material3.Switch`) no se toca.
+- **Tests:** `GenerateSpecialModesPairIdTest` queda solo con Challenge; `ValidateMoveUseCaseTest` pierde el caso del color mutado por Switch.
+- **Compatibilidad:** no hay claves de progreso propias de Switch/Portal, así que no hace falta migrar DataStore. Nota: `loadPortalLevel`/`loadSwitchLevel` asignaban `currentLevelId = levelId`, por lo que completar esos niveles marcaba como completado el nivel de campaña con el mismo número; al retirar los modos desaparece ese efecto, pero el progreso de campaña ya contaminado no se revierte.
+- Sin compilar en este entorno: verificar con `./gradlew :domain:test :app:assembleDebug`.

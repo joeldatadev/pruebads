@@ -13,9 +13,7 @@ import com.hoshiraflow.domain.usecase.CheckLevelCompleteUseCase
 import com.hoshiraflow.domain.usecase.GenerateChallengeLevelUseCase
 import com.hoshiraflow.domain.usecase.GenerateEmptyCubeUseCase
 import com.hoshiraflow.domain.usecase.GenerateMasterLevelUseCase
-import com.hoshiraflow.domain.usecase.GeneratePortalLevelUseCase
 import com.hoshiraflow.domain.usecase.GenerateProceduralLevelUseCase
-import com.hoshiraflow.domain.usecase.GenerateSwitchLevelUseCase
 import com.hoshiraflow.domain.usecase.GetDailyChallengeSeedUseCase
 import com.hoshiraflow.domain.usecase.ValidateMoveUseCase
 import kotlinx.coroutines.Job
@@ -49,8 +47,6 @@ class GameViewModel(
 
     private val generateProceduralLevel = GenerateProceduralLevelUseCase()
     private val generateChallengeLevel = GenerateChallengeLevelUseCase()
-    private val generatePortalLevel = GeneratePortalLevelUseCase()
-    private val generateSwitchLevel = GenerateSwitchLevelUseCase()
     private val generateMasterLevel = GenerateMasterLevelUseCase()
     private val generateEmptyCube = GenerateEmptyCubeUseCase()
     private val getDailyChallengeSeed = GetDailyChallengeSeedUseCase()
@@ -251,50 +247,6 @@ class GameViewModel(
             _uiState.value = GameUiState(isLoading = true)
             generateOffMain {
                 generateChallengeLevel(seed = seed, index = levelId)
-            }.onSuccess { board ->
-                _uiState.value = GameUiState(
-                    isLoading = false,
-                    board = board
-                )
-                startTime = System.currentTimeMillis()
-            }.onFailure { e ->
-                _uiState.value = GameUiState(isLoading = false, errorMessage = e.message)
-            }
-        }
-    }
-
-    fun loadPortalLevel(levelId: Int, seed: Long = System.currentTimeMillis(), shape: com.hoshiraflow.domain.model.BoardShape? = null) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
-        timedJob?.cancel()
-        timedType = null
-        viewModelScope.launch {
-            _uiState.value = GameUiState(isLoading = true)
-            generateOffMain {
-                generatePortalLevel(seed = seed, index = levelId, shape = shape)
-            }.onSuccess { board ->
-                _uiState.value = GameUiState(
-                    isLoading = false,
-                    board = board
-                )
-                startTime = System.currentTimeMillis()
-            }.onFailure { e ->
-                _uiState.value = GameUiState(isLoading = false, errorMessage = e.message)
-            }
-        }
-    }
-
-    fun loadSwitchLevel(levelId: Int, seed: Long = System.currentTimeMillis(), shape: com.hoshiraflow.domain.model.BoardShape? = null) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
-        timedJob?.cancel()
-        timedType = null
-        viewModelScope.launch {
-            _uiState.value = GameUiState(isLoading = true)
-            generateOffMain {
-                generateSwitchLevel(seed = seed, index = levelId, shape = shape)
             }.onSuccess { board ->
                 _uiState.value = GameUiState(
                     isLoading = false,
@@ -591,13 +543,6 @@ class GameViewModel(
         for (cell in cells) {
             when (val result = validateMove(board, color, cell)) {
                 is ValidateMoveUseCase.Result.Extend -> board = board.withPath(color, result.newPath)
-                // FIX Switch: el camino SIGUE guardado bajo el color dueño (el de los nodos).
-                // Antes se cambiaba activeColor al color del interruptor y se re-llamaba a
-                // onDragBatch: validateMove buscaba board.paths[colorNuevo] (vacío) y todo
-                // movimiento posterior era Invalid; además drawPaths dejaba de pintar la cola
-                // del dedo (color != activeColor) y el color visual se desfasaba al deshacer.
-                // El color del interruptor es solo visual: drawPaths lo deriva de las celdas.
-                is ValidateMoveUseCase.Result.MutateColor -> board = board.withPath(color, result.newPath)
                 is ValidateMoveUseCase.Result.Retreat -> board = board.withPath(color, result.newPath)
                 ValidateMoveUseCase.Result.Invalid -> {
                     emitInvalidMove()

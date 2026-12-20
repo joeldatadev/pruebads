@@ -11,7 +11,6 @@ class ValidateMoveUseCase {
 
     sealed class Result {
         data class Extend(val newPath: List<Cell>) : Result()
-        data class MutateColor(val newPath: List<Cell>, val newColor: PuzzleColor) : Result()
         data class Retreat(val newPath: List<Cell>) : Result()
         object Invalid : Result()
     }
@@ -54,40 +53,13 @@ class ValidateMoveUseCase {
             if (nodeAtTarget.pairId != startNode?.pairId) return Result.Invalid
             // Defensa adicional: rechazar nodos de otro color aunque pairId coincida
             // (p. ej. datos con pairId por defecto = 0). Se compara contra el color del
-            // nodo de inicio y NO contra `color`: en modo Switch el color activo muta
-            // a mitad del trazo y el nodo destino conserva el color base.
+            // nodo de inicio del trazo.
             if (nodeAtTarget.color != startNode.color) return Result.Invalid
         }
 
         val nodesForColor = board.nodes.filter { it.color == color }
         val alreadyComplete = nodesForColor.size == 2 && nodesForColor.all { it.cell in currentPath }
         if (alreadyComplete) return Result.Invalid
-
-        // Lógica de Portales (Bidirectional & Symmetric)
-        val cellType = board.cellTypes[targetCell]
-        if (cellType is CellType.Portal) {
-            val destination = board.cellTypes.entries.firstOrNull { 
-                val type = it.value
-                type is CellType.Portal && type.portalId == cellType.portalId && it.key != targetCell
-            }?.key ?: return Result.Invalid
-
-            // Verificar si la salida está ocupada por otro color
-            val occupiedAtDest = board.isCellOccupiedByAnyColor(destination)
-            if (occupiedAtDest != null && occupiedAtDest != color) return Result.Invalid
-
-            // Verificar si hay un nodo de otro color en la salida
-            val nodeAtDest = board.nodes.firstOrNull { it.cell == destination }
-            if (nodeAtDest != null && nodeAtDest.color != color) return Result.Invalid
-
-            // La conexión de portales es bidireccional y simétrica: A -> B y B -> A funcionan igual
-            return Result.Extend(currentPath + targetCell + destination)
-        }
-
-        // Lógica de Interruptores de Color (Switch)
-        if (cellType is CellType.Switch) {
-            // El camino se extiende a la casilla del interruptor y notifica el cambio de color
-            return Result.MutateColor(currentPath + targetCell, cellType.targetColor)
-        }
 
         return Result.Extend(currentPath + targetCell)
     }
