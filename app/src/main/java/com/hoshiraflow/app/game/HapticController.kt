@@ -41,6 +41,9 @@ class HapticController(context: Context) {
             val timings = longArrayOf(0, 30, 40, 30, 40, 60)
             val amplitudes = intArrayOf(0, 100, 0, 140, 0, 220)
             vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(longArrayOf(0, 30, 40, 30, 40, 60), -1)
         }
     }
 

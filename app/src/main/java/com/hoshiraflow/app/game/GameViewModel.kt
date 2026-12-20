@@ -28,6 +28,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import android.os.SystemClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import com.hoshiraflow.domain.model.TimedCountdown
 
 class GameViewModel(
     private val levelRepository: LevelRepository,
@@ -38,7 +44,7 @@ class GameViewModel(
     private val _uiState = MutableStateFlow(GameUiState())
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<GameEvent>()
+    private val _events = MutableSharedFlow<GameEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<GameEvent> = _events.asSharedFlow()
 
     private val generateProceduralLevel = GenerateProceduralLevelUseCase()
@@ -60,9 +66,31 @@ class GameViewModel(
 
     private var timedType: com.hoshiraflow.domain.model.TimedModeType? = null
     private var timedRandom: kotlin.random.Random = kotlin.random.Random.Default
-    private var timedElapsedSeconds: Int = 0
-    private var timedCapMs: Long = 0L
+    private var timedCountdown: TimedCountdown? = null
     private var timedJob: Job? = null
+    private var timedRun: Int = 0
+    private var timedGenerating: Boolean = false
+    private var userPaused: Boolean = false
+    private var pausedAtMs: Long = 0L
+    private var lastInvalidAtMs: Long = 0L
+
+    /** Los generadores (cubo, superficie, maestro...) pueden tardar: nunca en el hilo principal. */
+    private suspend fun <T> generateOffMain(block: () -> T): Result<T> =
+        withContext(Dispatchers.Default) { runCatching(block) }
+
+    private fun inputBlocked(): Boolean {
+        val s = _uiState.value
+        return s.isPaused || s.timedGenerating || s.timedFinished || s.isLoading
+    }
+
+    /** Evita una ráfaga de vibraciones cuando el dedo se queda sobre una celda inválida. */
+    private fun emitInvalidMove() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastInvalidAtMs >= 150L) {
+            lastInvalidAtMs = now
+            _events.tryEmit(GameEvent.InvalidMove)
+        }
+    }
 
     fun loadLevel(levelId: Int) {
         currentLevelId = levelId
@@ -117,7 +145,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching {
+            generateOffMain {
                 val challenge = getDailyChallengeSeed(java.time.LocalDate.ofEpochDay(epochDay))
                 generateProceduralLevel(seed = challenge.seed, index = challenge.index)
             }.onSuccess { board ->
@@ -136,6 +164,8 @@ class GameViewModel(
         currentLevelId = null
         currentDailyEpochDay = null
         currentSurfaceKey = "${shapeIndex}_$levelId"
+        timedJob?.cancel()
+        timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
             runCatching { levelRepository.getSurfaceLevel(shapeIndex, levelId) }
@@ -164,7 +194,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching {
+            generateOffMain {
                 val n = (3 + index / 3).coerceAtMost(12)
                 val model = if (index % 2 == 0) {
                     com.hoshiraflow.domain.model.SurfaceShapes.hipPyramid(n)
@@ -196,7 +226,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching {
+            generateOffMain {
                 // For infinite mode, difficulty index scales with levelId
                 generateProceduralLevel(seed = seed, index = levelId, shape = shape)
             }.onSuccess { board ->
@@ -219,7 +249,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching {
+            generateOffMain {
                 generateChallengeLevel(seed = seed, index = levelId)
             }.onSuccess { board ->
                 _uiState.value = GameUiState(
@@ -241,7 +271,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching {
+            generateOffMain {
                 generatePortalLevel(seed = seed, index = levelId, shape = shape)
             }.onSuccess { board ->
                 _uiState.value = GameUiState(
@@ -263,7 +293,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching {
+            generateOffMain {
                 generateSwitchLevel(seed = seed, index = levelId, shape = shape)
             }.onSuccess { board ->
                 _uiState.value = GameUiState(
@@ -285,7 +315,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching {
+            generateOffMain {
                 generateMasterLevel(seed = seed, index = levelId, shape = shape)
             }.onSuccess { board ->
                 _uiState.value = GameUiState(
@@ -312,7 +342,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching { com.hoshiraflow.domain.usecase.GenerateCubeLevelUseCase().invoke(seed = 777L, index = levelId, n = n, blocks = 2) }
+            generateOffMain { com.hoshiraflow.domain.usecase.GenerateCubeLevelUseCase().invoke(seed = 777L, index = levelId, n = n, blocks = 2) }
                 .onSuccess { _uiState.value = GameUiState(isLoading = false, board = it); startTime = System.currentTimeMillis() }
                 .onFailure { _uiState.value = GameUiState(isLoading = false, errorMessage = it.message) }
         }
@@ -326,7 +356,7 @@ class GameViewModel(
         timedType = null
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
-            runCatching {
+            generateOffMain {
                 generateEmptyCube.invoke(4) // 4x4 faces
             }.onSuccess { board ->
                 _uiState.value = GameUiState(
@@ -341,9 +371,9 @@ class GameViewModel(
     }
 
     /**
-     * Arranca Resistencia o Sprint 60. El reloj corre siempre, sin pausas, desde que
-     * se arma el primer tablero hasta que llega a 0 (se detiene solo mientras genera
-     * el siguiente nivel, lo cual es prácticamente instantáneo).
+     * Arranca Resistencia o Sprint 60. El reloj ([TimedCountdown]) corre desde que el
+     * primer tablero está listo y se congela mientras hay pausa o se genera el
+     * siguiente tablero. La generación va fuera del hilo principal.
      */
     fun loadTimedMode(type: com.hoshiraflow.domain.model.TimedModeType, seed: Long) {
         currentLevelId = null
@@ -352,7 +382,9 @@ class GameViewModel(
         timedJob?.cancel()
         timedType = type
         timedRandom = kotlin.random.Random(seed)
-        timedElapsedSeconds = 0
+        timedGenerating = false
+        userPaused = false
+        val run = ++timedRun
 
         val initialMs = when (type) {
             is com.hoshiraflow.domain.model.TimedModeType.Resistencia -> when (type.difficulty) {
@@ -364,12 +396,15 @@ class GameViewModel(
             com.hoshiraflow.domain.model.TimedModeType.Sprint60 -> 45_000L
         }
         // Resistencia no suma tiempo, así que su "techo" es el mismo arranque fijo.
-        timedCapMs = if (type is com.hoshiraflow.domain.model.TimedModeType.Sprint60) 60_000L else initialMs
+        val capMs = if (type is com.hoshiraflow.domain.model.TimedModeType.Sprint60) 60_000L else initialMs
+        val countdown = TimedCountdown(initialMs, capMs).also { it.pause() }
+        timedCountdown = countdown
 
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
             val bestScore = progressRepository.observeTimedBestScore(type.storageKey()).firstOrNull() ?: 0
-            val level = generateTimedLevel.next(type, elapsedSeconds = 0, levelsSolved = 0, random = timedRandom)
+            val level = nextTimedLevel(type, elapsedSeconds = 0, levelsSolved = 0)
+            if (run != timedRun) return@launch // otra partida tomó el relevo
             _uiState.value = GameUiState(
                 isLoading = false,
                 board = level.board,
@@ -379,29 +414,60 @@ class GameViewModel(
                 timedBestScore = bestScore
             )
             startTime = System.currentTimeMillis()
-            startTimedCountdown(initialMs)
+            syncClock()
+            startTimedCountdown(run)
         }
     }
 
-    private fun startTimedCountdown(initialMs: Long) {
-        timedJob = viewModelScope.launch {
-            var remaining = initialMs
-            val tick = 100L
-            while (remaining > 0 && timedType != null) {
-                delay(tick)
-                remaining = (remaining - tick).coerceAtLeast(0)
-                timedElapsedSeconds = ((timedCapMs - remaining).coerceAtLeast(0) / 1000).toInt()
-                _uiState.value = _uiState.value.copy(timedRemainingMs = remaining)
+    private suspend fun nextTimedLevel(
+        type: com.hoshiraflow.domain.model.TimedModeType,
+        elapsedSeconds: Int,
+        levelsSolved: Int
+    ): com.hoshiraflow.domain.usecase.GenerateTimedLevelUseCase.TimedLevel =
+        withContext(Dispatchers.Default) {
+            runCatching {
+                generateTimedLevel.next(type, elapsedSeconds, levelsSolved, timedRandom)
+            }.getOrElse {
+                // Red de seguridad: jamás dejar al jugador sin tablero a mitad de una partida.
+                com.hoshiraflow.domain.usecase.GenerateTimedLevelUseCase.TimedLevel(
+                    generateProceduralLevel(seed = timedRandom.nextLong(), index = 10),
+                    timeBonusMs = 0L
+                )
             }
-            if (timedType != null) finishTimedMode()
+        }
+
+    /** El reloj corre solo si no hay pausa del jugador ni generación en curso. */
+    private fun syncClock() {
+        val cd = timedCountdown ?: return
+        if (userPaused || timedGenerating) cd.pause() else cd.resume()
+    }
+
+    private fun startTimedCountdown(run: Int) {
+        timedJob?.cancel()
+        timedJob = viewModelScope.launch {
+            var last = SystemClock.elapsedRealtime()
+            while (isActive && run == timedRun) {
+                delay(100L)
+                val now = SystemClock.elapsedRealtime()
+                val dt = now - last
+                last = now
+                val cd = timedCountdown ?: break
+                val expired = cd.tick(dt)
+                _uiState.update { it.copy(timedRemainingMs = cd.remainingMs) }
+                if (expired) {
+                    finishTimedMode()
+                    break
+                }
+            }
         }
     }
 
     private fun finishTimedMode() {
-        timedJob?.cancel()
         val type = timedType ?: return
+        if (_uiState.value.timedFinished) return
+        timedJob?.cancel()
         val finalScore = _uiState.value.timedScore
-        _uiState.value = _uiState.value.copy(timedFinished = true, timedRemainingMs = 0)
+        _uiState.update { it.copy(timedFinished = true, timedRemainingMs = 0, activeColor = null, isPaused = false) }
         viewModelScope.launch {
             progressRepository.saveTimedBestScoreIfHigher(type.storageKey(), finalScore)
         }
@@ -410,36 +476,69 @@ class GameViewModel(
     /** Llamado desde checkProgress en vez del flujo normal cuando estamos en modo cronometrado. */
     private fun advanceTimedMode() {
         val type = timedType ?: return
-        val colors = _uiState.value.board?.nodes?.map { it.color }?.distinct()?.size ?: 0
-        val points = colors * 10
-        val newScore = _uiState.value.timedScore + points
-        val newLevelsSolved = _uiState.value.timedLevelsSolved + 1
+        val state = _uiState.value
+        val colors = state.board?.nodes?.map { it.color }?.distinct()?.size ?: 0
+        val newScore = state.timedScore + colors * 10
+        val newLevelsSolved = state.timedLevelsSolved + 1
+        val run = timedRun
+        val elapsedSeconds = timedCountdown?.elapsedSeconds ?: 0
 
-        val level = generateTimedLevel.next(
-            type,
-            elapsedSeconds = timedElapsedSeconds,
-            levelsSolved = newLevelsSolved,
-            random = timedRandom
-        )
-        val newRemaining = if (type is com.hoshiraflow.domain.model.TimedModeType.Sprint60) {
-            ((_uiState.value.timedRemainingMs ?: 0L) + level.timeBonusMs).coerceAtMost(timedCapMs)
-        } else {
-            _uiState.value.timedRemainingMs
+        timedGenerating = true
+        syncClock()
+        _uiState.update {
+            it.copy(timedScore = newScore, timedLevelsSolved = newLevelsSolved, timedGenerating = true, activeColor = null)
         }
 
-        _uiState.value = _uiState.value.copy(
-            board = level.board,
-            connectedColors = emptySet(),
-            activeColor = null,
-            isLevelComplete = false,
-            timedScore = newScore,
-            timedLevelsSolved = newLevelsSolved,
-            timedRemainingMs = newRemaining
-        )
-        startTime = System.currentTimeMillis()
+        viewModelScope.launch {
+            val level = nextTimedLevel(type, elapsedSeconds, newLevelsSolved)
+            if (run != timedRun || _uiState.value.timedFinished) return@launch
+            if (type is com.hoshiraflow.domain.model.TimedModeType.Sprint60) {
+                timedCountdown?.addBonus(level.timeBonusMs)
+            }
+            timedGenerating = false
+            _uiState.update {
+                it.copy(
+                    board = level.board,
+                    connectedColors = emptySet(),
+                    activeColor = null,
+                    isLevelComplete = false,
+                    timedGenerating = false,
+                    timedRemainingMs = timedCountdown?.remainingMs ?: it.timedRemainingMs
+                )
+            }
+            startTime = System.currentTimeMillis()
+            syncClock()
+        }
+    }
+
+    /** Pausa/reanuda: congela el reloj cronometrado y el cronómetro de "Tiempo:" del nivel. */
+    fun setPaused(paused: Boolean) {
+        val s = _uiState.value
+        if (s.isPaused == paused) return
+        if (paused && (s.board == null || s.isLoading || s.isLevelComplete || s.timedFinished)) return
+        userPaused = paused
+        val now = System.currentTimeMillis()
+        if (paused) pausedAtMs = now else startTime += now - pausedAtMs
+        _uiState.update { it.copy(isPaused = paused, activeColor = if (paused) null else it.activeColor) }
+        syncClock()
+    }
+
+    /**
+     * La pantalla salió de la composición. El ViewModel vive en el ViewModelStore de la
+     * Activity (no se limpia solo al salir), así que sin esto el reloj seguía corriendo
+     * en segundo plano y podía guardar un récord de una partida abandonada.
+     */
+    fun onScreenDisposed() {
+        timedRun++
+        timedJob?.cancel()
+        timedJob = null
+        timedType = null
+        timedCountdown = null
+        timedGenerating = false
     }
 
     fun onNodeTouched(color: PuzzleColor, cell: Cell) {
+        if (inputBlocked()) return
         val board = _uiState.value.board ?: return
         if (_uiState.value.isLevelComplete) return
         if (color in _uiState.value.connectedColors) return
@@ -479,52 +578,35 @@ class GameViewModel(
     }
 
     fun onDragBatch(cells: List<Cell>) {
+        if (inputBlocked()) return
         var board = _uiState.value.board ?: return
         val color = _uiState.value.activeColor ?: return
         if (_uiState.value.isLevelComplete) return
         if (color in _uiState.value.connectedColors) return
 
         for (cell in cells) {
-            val result = validateMove(board, color, cell)
-            when (result) {
-                is ValidateMoveUseCase.Result.Extend -> {
-                    board = board.withPath(color, result.newPath)
-                    // FIX: checkProgress puede disparar advanceTimedMode() y dejar un
-                    // tablero NUEVO en _uiState.value. Si eso pasó, hay que salir ya
-                    // mismo: la línea de abajo (_uiState.value = ...copy(board=board))
-                    // seguía pisando ese tablero nuevo con esta variable local vieja
-                    // (el nivel que acaba de resolverse), y el reloj seguía corriendo
-                    // sin que nunca se viera/jugara el siguiente nivel.
-                    if (checkProgress(board, color, cell)) return
-                    // If we just connected the color, stop dragging for this batch
-                    if (color in _uiState.value.connectedColors) break
-                }
-                is ValidateMoveUseCase.Result.MutateColor -> {
-                    // Actualizamos el tablero con el camino hasta el interruptor
-                    board = board.withPath(color, result.newPath)
-                    if (checkProgress(board, color, cell)) return
-                    
-                    // Mutamos el color activo para que el drag continúe con el nuevo color
-                    _uiState.value = _uiState.value.copy(
-                        board = board,
-                        activeColor = result.newColor
-                    )
-                    // Si el color cambió, debemos actualizar la referencia local para el siguiente cell en el batch
-                    onDragBatch(cells.subList(cells.indexOf(cell) + 1, cells.size))
-                    return
-                }
-                is ValidateMoveUseCase.Result.Retreat -> {
-                    board = board.withPath(color, result.newPath)
-                    if (checkProgress(board, color, cell)) return
-                }
+            when (val result = validateMove(board, color, cell)) {
+                is ValidateMoveUseCase.Result.Extend -> board = board.withPath(color, result.newPath)
+                // FIX Switch: el camino SIGUE guardado bajo el color dueño (el de los nodos).
+                // Antes se cambiaba activeColor al color del interruptor y se re-llamaba a
+                // onDragBatch: validateMove buscaba board.paths[colorNuevo] (vacío) y todo
+                // movimiento posterior era Invalid; además drawPaths dejaba de pintar la cola
+                // del dedo (color != activeColor) y el color visual se desfasaba al deshacer.
+                // El color del interruptor es solo visual: drawPaths lo deriva de las celdas.
+                is ValidateMoveUseCase.Result.MutateColor -> board = board.withPath(color, result.newPath)
+                is ValidateMoveUseCase.Result.Retreat -> board = board.withPath(color, result.newPath)
                 ValidateMoveUseCase.Result.Invalid -> {
-                    viewModelScope.launch { _events.emit(GameEvent.InvalidMove) }
+                    emitInvalidMove()
                     break
                 }
             }
+            // checkProgress puede disparar advanceTimedMode(): el tablero ya es otro, no pisarlo.
+            if (checkProgress(board, color, cell)) return
+            // Color recién conectado: se descartan las celdas restantes del lote.
+            if (color in _uiState.value.connectedColors) break
         }
 
-        _uiState.value = _uiState.value.copy(board = board)
+        _uiState.update { it.copy(board = board) }
     }
 
     fun onDragEnd() {
@@ -532,23 +614,33 @@ class GameViewModel(
     }
 
     fun clearColorPath(color: PuzzleColor) {
+        if (inputBlocked()) return
         val board = _uiState.value.board ?: return
         if (color in _uiState.value.connectedColors) return
 
         val newBoard = board.clearPath(color)
-        _uiState.value = _uiState.value.copy(board = newBoard)
+        _uiState.update {
+            it.copy(board = newBoard, activeColor = if (it.activeColor == color) null else it.activeColor)
+        }
         checkProgress(newBoard, color, null)
     }
 
     fun restartLevel() {
+        if (timedGenerating) return
         val board = _uiState.value.board ?: return
         val clearedBoard = board.copy(paths = emptyMap())
-        _uiState.value = _uiState.value.copy(
-            board = clearedBoard,
-            connectedColors = emptySet(),
-            isLevelComplete = false,
-            elapsedMs = null
-        )
+        userPaused = false
+        _uiState.update {
+            it.copy(
+                board = clearedBoard,
+                connectedColors = emptySet(),
+                activeColor = null,
+                isLevelComplete = false,
+                isPaused = false,
+                elapsedMs = null
+            )
+        }
+        syncClock()
         startTime = System.currentTimeMillis()
     }
 
@@ -565,8 +657,8 @@ class GameViewModel(
 
         if (isConnected && !wasConnected && atCell != null) {
             viewModelScope.launch {
-                _events.emit(GameEvent.NodeSnapped(color, atCell))
-                _events.emit(GameEvent.ColorCompleted(color, atCell))
+                _events.tryEmit(GameEvent.NodeSnapped(color, atCell))
+                _events.tryEmit(GameEvent.ColorCompleted(color, atCell))
             }
         }
 
@@ -589,7 +681,7 @@ class GameViewModel(
                 elapsedMs = elapsed
             )
             viewModelScope.launch {
-                _events.emit(GameEvent.LevelCompleted)
+                _events.tryEmit(GameEvent.LevelCompleted)
                 currentLevelId?.let { id ->
                     if (board.topology == com.hoshiraflow.domain.model.BoardTopology.CUBE) {
                         progressRepository.markCubeLevelCompleted(id)

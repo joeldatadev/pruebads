@@ -66,6 +66,7 @@ class SurfaceGeometry(val model: SurfaceModel, width: Float, height: Float) {
         val strokeColor = Color.White.copy(alpha = 0.35f)
         val centerDotColor = Color.White.copy(alpha = 0.25f)
 
+        val nodeCells = board?.nodes?.mapTo(HashSet()) { it.cell }
         model.faces.forEachIndexed { i, f ->
             val cell = f.toCell()
             val fill = when (f.dir) {
@@ -77,7 +78,7 @@ class SurfaceGeometry(val model: SurfaceModel, width: Float, height: Float) {
             drawPath(paths[i], strokeColor, style = Stroke(width = 2.dp.toPx()))
 
             // Guía discreta en el centroide de casillas vacías para definir bien la cuadrícula 3D
-            val hasNode = board?.nodes?.any { it.cell == cell } == true
+            val hasNode = nodeCells?.contains(cell) == true
             if (!hasNode) {
                 centers[cell]?.let { center ->
                     drawCircle(

@@ -23,5 +23,7 @@ data class GameUiState(
     val timedScore: Int = 0,
     val timedLevelsSolved: Int = 0,
     val timedFinished: Boolean = false,
-    val timedBestScore: Int = 0
+    val timedBestScore: Int = 0,
+    val timedGenerating: Boolean = false,
+    val isPaused: Boolean = false
 )

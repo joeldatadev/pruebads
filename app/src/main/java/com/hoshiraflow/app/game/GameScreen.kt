@@ -32,6 +32,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.Button
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -116,7 +123,33 @@ fun GameScreen(
     val hapticFeedback = LocalHapticFeedback.current
     val hapticController = remember { HapticController(context) }
 
-    var isPaused by remember { mutableStateOf(false) }
+    // La pausa vive en el ViewModel: congela el reloj cronometrado y el "Tiempo:" del nivel.
+    val isPaused = uiState.isPaused
+
+    // App en segundo plano => pausa automática (antes el reloj seguía corriendo).
+    val lifecycleOwner = remember(context) { context.findLifecycleOwner() }
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) viewModel.setPaused(true)
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
+            viewModel.onScreenDisposed()
+        }
+    }
+
+    // El ripple de "nivel completo" se veía tapado al instante por el overlay: se retrasa
+    // 650 ms la aparición del overlay para que la onda se luzca.
+    var showCompleteOverlay by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.isLevelComplete) {
+        if (uiState.isLevelComplete) {
+            delay(650)
+            showCompleteOverlay = true
+        } else {
+            showCompleteOverlay = false
+        }
+    }
 
     val settings by settingsRepository.observeSettings().collectAsState(initial = GameSettings())
     LaunchedEffect(settings.hapticsEnabled) {
@@ -192,7 +225,11 @@ fun GameScreen(
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             uiState.isLoading -> CircularProgressIndicator()
-            uiState.errorMessage != null -> Text("Error: ${uiState.errorMessage}")
+            uiState.errorMessage != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Error: ${uiState.errorMessage}", color = Color.White)
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(onClick = onBackToLevelSelect) { Text("Volver") }
+            }
             uiState.board != null -> {
                 val board = uiState.board!!
                 val totalColors by remember(board) {
@@ -215,7 +252,7 @@ fun GameScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
-                            onClick = { isPaused = true },
+                            onClick = { viewModel.setPaused(true) },
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color(0xFF1E293B))
@@ -296,7 +333,7 @@ fun GameScreen(
                             activeColor = uiState.activeColor,
                             nodeScales = nodeScales,
                             particles = particles.values.toList(),
-                            rippleProgress = rippleProgress.value,
+                            rippleProvider = { rippleProgress.value },
                             colorClearAlpha = timedClearAlpha,
                             onNodeTouched = { color, cell ->
                                 hapticController.onNodeTouch()
@@ -350,7 +387,7 @@ fun GameScreen(
                         }
 
                         LevelCompleteOverlay(
-                            visible = uiState.isLevelComplete && timedModeType == null,
+                            visible = showCompleteOverlay && uiState.isLevelComplete && timedModeType == null,
                             elapsedMs = uiState.elapsedMs,
                             onNextLevel = onNextLevel,
                             onBackToLevelSelect = onBackToLevelSelect
@@ -358,9 +395,9 @@ fun GameScreen(
 
                         PauseMenuOverlay(
                             visible = isPaused,
-                            onResume = { isPaused = false },
+                            onResume = { viewModel.setPaused(false) },
                             onRestart = {
-                                isPaused = false
+                                viewModel.setPaused(false)
                                 viewModel.restartLevel()
                                 onLevelRestarted()
                             },
@@ -399,7 +436,7 @@ private fun BoardLayers(
     connectedColors: Set<PuzzleColor>,
     nodeScales: Map<Cell, Animatable<Float, AnimationVector1D>>,
     particles: List<ParticleBurst>,
-    rippleProgress: Float,
+    rippleProvider: () -> Float,
     activeColor: PuzzleColor?,
     onNodeTouched: (PuzzleColor, Cell) -> Unit,
     onDrag: (List<Cell>) -> Unit,
@@ -575,7 +612,7 @@ private fun BoardLayers(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(boardKey) {
+                .pointerInput(boardKey, System.identityHashCode(board.nodes)) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val downCell = offsetToCell(down.position)
@@ -616,6 +653,7 @@ private fun BoardLayers(
 
                         var portalLockedCell: Cell? = null
 
+                        try {
                         drag(down.id) { change ->
                             change.consume()
                             if (currentBoardState.nodes !== gestureNodes) return@drag
@@ -665,8 +703,10 @@ private fun BoardLayers(
                             }
                         }
 
-                        dragPosition = null
-                        onDragEnd()
+                        } finally {
+                            dragPosition = null
+                            onDragEnd()
+                        }
                     }
                 }
         ) {
@@ -692,9 +732,10 @@ private fun BoardLayers(
             drawGrid(board, cellWidthPx, cellHeightPx, cellSizePx, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
             drawPaths(board, cellWidthPx, cellHeightPx, cellSizePx, glow = false, activeColor, dragPosition, pathMap, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry, colorClearAlpha)
             drawNodes(board, connectedColors, nodeScales, cellWidthPx, cellHeightPx, cellSizePx, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry, colorClearAlpha)
-            drawParticles(particles, board, cellWidthPx, cellHeightPx, cellSizePx, layoutWidth, layoutHeight, surfaceGeometry)
-            if (rippleProgress in 0f..1f && rippleProgress > 0f) {
-                drawRipple(board, cellWidthPx, cellHeightPx, cellSizePx, rippleProgress)
+            drawParticles(particles, board, cellWidthPx, cellHeightPx, cellSizePx, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
+            val ripple = rippleProvider()
+            if (ripple > 0f && ripple <= 1f) {
+                drawRipple(layoutWidth, layoutHeight, cellSizePx, ripple)
             }
         }
     }
@@ -956,6 +997,14 @@ private fun DrawScope.drawPaths(
             color = baseColor.copy(alpha = baseAlpha * clear),
             style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
+        if (!glow) {
+            // Capa central brillante: núcleo claro fino sobre el color base (look neón).
+            drawPath(
+                path = path,
+                color = Color.White.copy(alpha = 0.28f * clear),
+                style = Stroke(width = cellSize * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
     }
 
     var pathCount = 0
@@ -1112,13 +1161,15 @@ private fun DrawScope.drawParticles(
     cellSize: Float,
     layoutWidth: Float,
     layoutHeight: Float,
+    cubeOriginX: Float = 0f,
+    cubeOriginY: Float = 0f,
     surfaceGeometry: SurfaceGeometry? = null
 ) {
     val particleCount = 8
     particles.forEach { burst ->
         val progress = burst.progress.value
         if (progress <= 0f) return@forEach
-        val center = cellCenter(burst.cell, cellWidth, cellHeight, cellSize, board, layoutWidth, layoutHeight, surfaceGeometry = surfaceGeometry)
+        val center = cellCenter(burst.cell, cellWidth, cellHeight, cellSize, board, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
         val color = burst.color.toComposeColor().copy(alpha = (1f - progress).coerceIn(0f, 1f))
         val travelDistance = cellSize * 0.9f * progress
         val particleRadius = cellSize * 0.06f * (1f - progress * 0.5f)
@@ -1132,9 +1183,11 @@ private fun DrawScope.drawParticles(
     }
 }
 
-private fun DrawScope.drawRipple(board: Board, cellWidth: Float, cellHeight: Float, cellSize: Float, progress: Float) {
-    val boardCenter = Offset(board.width * cellWidth / 2f, board.height * cellHeight / 2f)
-    val maxRadius = kotlin.math.hypot(board.width * cellWidth, board.height * cellHeight) / 2f
+// FIX: antes el centro salía de board.width * cellWidth; en CUBE/SURFACE (proyección
+// isométrica) eso no es el centro del área dibujada y la onda nacía descentrada.
+private fun DrawScope.drawRipple(layoutWidth: Float, layoutHeight: Float, cellSize: Float, progress: Float) {
+    val boardCenter = Offset(layoutWidth / 2f, layoutHeight / 2f)
+    val maxRadius = kotlin.math.hypot(layoutWidth, layoutHeight) / 2f
 
     listOf(0f, 0.15f).forEach { delay ->
         val localProgress = ((progress - delay) / (1f - delay)).coerceIn(0f, 1f)
@@ -1240,6 +1293,16 @@ private fun calculateCubeEdgeMidPoint(
         val mx = (sharedPoints[0].first + sharedPoints[1].first) / 2f
         val my = (sharedPoints[0].second + sharedPoints[1].second) / 2f
         return Offset(mx, my)
+    }
+    return null
+}
+
+
+private fun Context.findLifecycleOwner(): LifecycleOwner? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is LifecycleOwner) return ctx
+        ctx = ctx.baseContext
     }
     return null
 }
