@@ -170,9 +170,9 @@ fun GameScreen(
     // El ripple de "nivel completo" se veía tapado al instante por el overlay: se retrasa
     // 650 ms la aparición del overlay para que la onda se luzca.
     var showCompleteOverlay by remember { mutableStateOf(false) }
-    LaunchedEffect(uiState.isLevelComplete) {
+    LaunchedEffect(uiState.isLevelComplete, uiState.isPerfectBoard) {
         if (uiState.isLevelComplete) {
-            delay(650)
+            delay(if (uiState.isPerfectBoard) 1_150 else 650)
             showCompleteOverlay = true
         } else {
             showCompleteOverlay = false
@@ -242,6 +242,24 @@ fun GameScreen(
                     }
                 }
                 GameEvent.InvalidMove -> hapticController.onInvalidMove()
+                is GameEvent.PairNear -> {
+                    if (event.level == com.hoshiraflow.domain.util.PairProximity.ADJACENT) {
+                        hapticController.onPairAdjacent()
+                        scope.launch { animatePulse(nodeScales, event.target, peak = 1.22f) }
+                    } else {
+                        hapticController.onPairNear()
+                        scope.launch { animatePulse(nodeScales, event.target, peak = 1.12f) }
+                    }
+                }
+                GameEvent.PerfectBoard -> {
+                    hapticController.onPerfectBoard()
+                    // Segunda onda: un "eco" del ripple de nivel completado.
+                    scope.launch {
+                        delay(380)
+                        rippleProgress.snapTo(0f)
+                        rippleProgress.animateTo(1f, tween(900, easing = LinearEasing))
+                    }
+                }
             }
         }
     }
@@ -309,6 +327,22 @@ fun GameScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp
                                     )
+                                }
+                                if (uiState.timedMultiplier > 1) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                            .background(Color(0xFFEF4444).copy(alpha = 0.18f))
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            "🔥 ×${uiState.timedMultiplier}",
+                                            color = Color(0xFFFCA5A5),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -396,6 +430,7 @@ fun GameScreen(
                         LevelCompleteOverlay(
                             visible = showCompleteOverlay && uiState.isLevelComplete && timedModeType == null,
                             elapsedMs = uiState.elapsedMs,
+                            isPerfect = uiState.isPerfectBoard,
                             onNextLevel = onNextLevel,
                             onBackToLevelSelect = onBackToLevelSelect
                         )
@@ -418,9 +453,13 @@ fun GameScreen(
     }
 }
 
-private suspend fun animatePulse(scales: MutableMap<Cell, Animatable<Float, AnimationVector1D>>, cell: Cell) {
+private suspend fun animatePulse(
+    scales: MutableMap<Cell, Animatable<Float, AnimationVector1D>>,
+    cell: Cell,
+    peak: Float = 1.3f
+) {
     val anim = scales.getOrPut(cell) { Animatable(1f) }
-    anim.animateTo(1.3f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+    anim.animateTo(peak, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
     anim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
 }
 

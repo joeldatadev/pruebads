@@ -47,6 +47,25 @@ class HapticController(context: Context) {
         }
     }
 
+    /** Micro-háptico al acercarse a la pareja (2 pasos): casi imperceptible, no compite con el tick de celda. */
+    fun onPairNear() = vibrateOneShot(durationMs = 4, amplitude = 30)
+
+    /** Un poco más marcado cuando solo falta un paso. */
+    fun onPairAdjacent() = vibrateOneShot(durationMs = 8, amplitude = 75)
+
+    /** Tablero perfecto: patrón ascendente más largo que el de nivel completado. */
+    fun onPerfectBoard() {
+        if (!enabled) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val timings = longArrayOf(0, 25, 35, 25, 35, 25, 35, 90)
+            val amplitudes = intArrayOf(0, 90, 0, 130, 0, 180, 0, 255)
+            vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(longArrayOf(0, 25, 35, 25, 35, 25, 35, 90), -1)
+        }
+    }
+
     /** Vibración muy corta y seca para un movimiento inválido (feedback de "rechazo"). */
     fun onInvalidMove() = vibrateOneShot(durationMs = 8, amplitude = 40)
 
