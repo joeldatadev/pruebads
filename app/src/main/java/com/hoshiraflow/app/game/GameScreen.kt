@@ -58,11 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -78,7 +73,6 @@ import com.hoshiraflow.domain.model.CellType
 import com.hoshiraflow.domain.model.PuzzleColor
 import com.hoshiraflow.domain.util.BoardAspect
 import com.hoshiraflow.domain.util.BoardPathing
-import com.hoshiraflow.domain.util.CubeProjection
 import com.hoshiraflow.domain.repository.DailyChallengeRepository
 import com.hoshiraflow.domain.repository.GameSettings
 import com.hoshiraflow.domain.repository.LevelRepository
@@ -214,7 +208,7 @@ fun GameScreen(
     val rippleProgress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
-    // Modo cronometrado: cada color, al desvanecerse (ver drawPaths/drawNodes), "explota"
+    // Modo cronometrado: cada color, al desvanecerse (ver PathRenderer/NodeRenderer), "explota"
     // y deja de pintarse — se reinicia por completo en cada nivel nuevo (timedLevelsSolved
     // cambia) para que un color ya limpiado en el tablero anterior no nazca invisible.
     val timedClearAlpha = remember(uiState.timedLevelsSolved) {
@@ -436,15 +430,6 @@ private suspend fun animateSnap(scales: MutableMap<Cell, Animatable<Float, Anima
     anim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
 }
 
-private val GLOW_WIDTHS = floatArrayOf(0.95f, 0.78f, 0.62f, 0.46f)
-private val GLOW_ALPHAS = floatArrayOf(0.05f, 0.08f, 0.12f, 0.18f)
-
-private data class ParticleBurst(
-    val cell: Cell,
-    val color: PuzzleColor,
-    val progress: Animatable<Float, AnimationVector1D> = Animatable(0f)
-)
-
 @Composable
 private fun BoardLayers(
     board: Board,
@@ -468,7 +453,8 @@ private fun BoardLayers(
     val currentBoardState by rememberUpdatedState(board)
     val currentConnectedState by rememberUpdatedState(connectedColors)
 
-    val pathMap = remember { mutableMapOf<Int, Path>() }
+    // Paths de los trazos, reutilizados entre frames (ver PathRenderer.kt).
+    val pathLayer = remember { PathLayer() }
 
     // Geometría del tablero (grilla, cubo o superficie 3D): layout, hit-test y puntos de
     // arista en un solo objeto, construido una vez por (topología, tamaño del box).
@@ -487,10 +473,8 @@ private fun BoardLayers(
             .fillMaxSize()
             .onSizeChanged { boardBoxSize = it }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            geometry?.let { drawPaths(board, it, glow = true, activeColor, dragPosition, pathMap, colorClearAlpha) }
-        }
-
+        // Un único Canvas: orden de capas halo -> rejilla -> trazo -> nodos -> efectos.
+        // Los renderers solo leen la geometría; no escriben estado de layout.
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -573,308 +557,17 @@ private fun BoardLayers(
                 }
         ) {
             val geo = geometry ?: return@Canvas
-            drawGrid(board, geo)
-            drawPaths(board, geo, glow = false, activeColor, dragPosition, pathMap, colorClearAlpha)
+            pathLayer.update(board, geo, activeColor, dragPosition)
+            drawPathLayer(pathLayer, geo.cellSize, glow = true, colorClearAlpha)
+            with(geo) { drawGrid(board) }
+            drawPathLayer(pathLayer, geo.cellSize, glow = false, colorClearAlpha)
             drawNodes(board, geo, connectedColors, nodeScales, colorClearAlpha)
             drawParticles(particles, geo)
             val ripple = rippleProvider()
             if (ripple > 0f && ripple <= 1f) {
-                drawRipple(geo.width, geo.height, geo.cellSize, ripple)
+                drawRipple(geo, ripple)
             }
         }
-    }
-}
-
-private fun DrawScope.drawGrid(
-    board: Board,
-    geometry: BoardGeometry
-) {
-    val gridColor = Color(0xFF2A2A2A)
-    val blockedBgColor = Color(0xFF1E293B)
-    val voidBgColor = Color(0xFF0F172A)
-
-    if (geometry is SurfaceGeometry) {
-        with(geometry) { drawSurface(board) }
-        return
-    }
-
-    if (geometry is CubeGeometry) {
-        val originX = geometry.originX
-        val originY = geometry.originY
-        val cellSize = geometry.cellSize
-
-        val faceGradients = mapOf(
-            com.hoshiraflow.domain.model.CubeFace.TOP to Color(0xFF2E3B4E),
-            com.hoshiraflow.domain.model.CubeFace.LEFT to Color(0xFF1A222F),
-            com.hoshiraflow.domain.model.CubeFace.RIGHT to Color(0xFF232D3D)
-        )
-
-        for (block in 0 until board.cubeBlocks) {
-            com.hoshiraflow.domain.model.CubeFace.entries.forEach { face ->
-                val faceColor = faceGradients[face] ?: Color(0xFF1E293B)
-
-                for (u in 0 until board.rows) {
-                    for (v in 0 until board.cols) {
-                        val cell = Cell(u, v, block * 3 + face.ordinal)
-                        val poly = CubeProjection.polygonOf(cell, board.rows, cellSize, originX, originY)
-                        val path = Path().apply {
-                            poly.forEachIndexed { i, p ->
-                                if (i == 0) moveTo(p.first, p.second) else lineTo(p.first, p.second)
-                            }
-                            close()
-                        }
-
-                        drawPath(path, color = faceColor.copy(alpha = 0.9f))
-                        drawPath(
-                            path,
-                            color = Color.White.copy(alpha = 0.2f),
-                            style = Stroke(width = 1.8f)
-                        )
-                    }
-                }
-            }
-        }
-        return
-    }
-
-    val grid = geometry as? GridGeometry ?: return
-    val cellWidth = grid.cellWidth
-    val cellHeight = grid.cellHeight
-
-    for (row in 0 until board.height) {
-        for (col in 0 until board.width) {
-            val cell = Cell(row, col)
-            val type = board.cellTypes[cell] ?: CellType.Empty
-            val left = col * cellWidth
-            val top = row * cellHeight
-
-            when (type) {
-                CellType.Void -> {
-                    drawRect(
-                        color = voidBgColor,
-                        topLeft = Offset(left, top),
-                        size = androidx.compose.ui.geometry.Size(cellWidth, cellHeight)
-                    )
-                }
-                CellType.Blocked -> {
-                    drawRect(
-                        color = blockedBgColor,
-                        topLeft = Offset(left, top),
-                        size = androidx.compose.ui.geometry.Size(cellWidth, cellHeight)
-                    )
-
-                    val paddingX = cellWidth * 0.35f
-                    val paddingY = cellHeight * 0.35f
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(left + paddingX, top + paddingY),
-                        end = Offset(left + cellWidth - paddingX, top + cellHeight - paddingY),
-                        strokeWidth = 3f
-                    )
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(left + cellWidth - paddingX, top + paddingY),
-                        end = Offset(left + paddingX, top + cellHeight - paddingY),
-                        strokeWidth = 3f
-                    )
-                }
-                CellType.Empty -> { }
-            }
-        }
-    }
-
-    for (row in 0..board.height) {
-        val y = row * cellHeight
-        for (col in 0 until board.width) {
-            val cellAbove = Cell(row - 1, col)
-            val cellBelow = Cell(row, col)
-            val aboveIsPlayable = row > 0 && board.cellTypes[cellAbove] != CellType.Void
-            val belowIsPlayable = row < board.height && board.cellTypes[cellBelow] != CellType.Void
-            if (aboveIsPlayable || belowIsPlayable) {
-                drawLine(gridColor, Offset(col * cellWidth, y), Offset((col + 1) * cellWidth, y), 2f)
-            }
-        }
-    }
-
-    for (col in 0..board.width) {
-        val x = col * cellWidth
-        for (row in 0 until board.height) {
-            val cellLeft = Cell(row, col - 1)
-            val cellRight = Cell(row, col)
-            val leftIsPlayable = col > 0 && board.cellTypes[cellLeft] != CellType.Void
-            val rightIsPlayable = col < board.width && board.cellTypes[cellRight] != CellType.Void
-            if (leftIsPlayable || rightIsPlayable) {
-                drawLine(gridColor, Offset(x, row * cellHeight), Offset(x, (row + 1) * cellHeight), 2f)
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawPaths(
-    board: Board,
-    geometry: BoardGeometry,
-    glow: Boolean,
-    activeColor: PuzzleColor?,
-    dragPosition: Offset?,
-    pathMap: MutableMap<Int, Path>,
-    colorClearAlpha: Map<PuzzleColor, Animatable<Float, AnimationVector1D>> = emptyMap()
-) {
-    val cellSize = geometry.cellSize
-    // Modo cronometrado: una vez que un color conecta, su línea se desvanece y deja
-    // de dibujarse (efecto "explota y desaparece", como Buscaminas/Tetris) en vez de
-    // quedarse pintada hasta que se completa el tablero entero.
-    fun strokePath(path: Path, pathColor: PuzzleColor) {
-        val clear = colorClearAlpha[pathColor]?.value ?: 1f
-        if (clear <= 0.001f) return
-        val baseColor = pathColor.toComposeColor()
-        if (glow) {
-            // Halo de neón por capas concéntricas: sin blur (RenderEffect), así no se
-            // recalcula un desenfoque de pantalla completa en cada movimiento de dedo.
-            for (i in GLOW_WIDTHS.indices) {
-                drawPath(
-                    path = path,
-                    color = baseColor.copy(alpha = GLOW_ALPHAS[i] * clear),
-                    style = Stroke(width = cellSize * GLOW_WIDTHS[i], cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-            }
-            return
-        }
-        val strokeWidth = cellSize * 0.28f
-        val baseAlpha = 1f
-        drawPath(
-            path = path,
-            color = baseColor.copy(alpha = baseAlpha * clear),
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-        if (!glow) {
-            // Capa central brillante: núcleo claro fino sobre el color base (look neón).
-            drawPath(
-                path = path,
-                color = Color.White.copy(alpha = 0.28f * clear),
-                style = Stroke(width = cellSize * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-        }
-    }
-
-    var pathCount = 0
-    board.paths.forEach { (color, cells) ->
-        val isActiveDrag = color == activeColor && dragPosition != null && cells.isNotEmpty()
-        if (cells.size < 2 && !isActiveDrag) return@forEach
-
-        val currentPath = pathMap.getOrPut(pathCount++) { Path() }
-        currentPath.rewind()
-
-        var pathHasPoints = false
-        if (cells.isNotEmpty()) {
-            val center = geometry.center(cells[0])
-            currentPath.moveTo(center.x, center.y)
-            pathHasPoints = true
-        }
-
-        val pathColor = color
-
-        for (i in 1 until cells.size) {
-            val prevCell = cells[i - 1]
-            val cell = cells[i]
-            val center = geometry.center(cell)
-
-            // Cubo/superficie: al cruzar de una cara a otra el trazo pasa por la arista.
-            geometry.edgeMidPoint(prevCell, cell)?.let { currentPath.lineTo(it.x, it.y) }
-
-            currentPath.lineTo(center.x, center.y)
-            pathHasPoints = true
-        }
-
-        if (isActiveDrag) {
-            val lastCell = cells.last()
-
-            val lastCenter = geometry.center(lastCell)
-            val dx = dragPosition.x - lastCenter.x
-            val dy = dragPosition.y - lastCenter.y
-
-            val maxReach = cellSize * 0.8f
-            val dist = kotlin.math.hypot(dx, dy)
-            
-            val clampedEnd = if (dist > maxReach) {
-                Offset(
-                    lastCenter.x + dx / dist * maxReach,
-                    lastCenter.y + dy / dist * maxReach
-                )
-            } else {
-                dragPosition
-            }
-            currentPath.lineTo(clampedEnd.x, clampedEnd.y)
-            pathHasPoints = true
-        }
-
-        if (pathHasPoints) {
-            strokePath(currentPath, pathColor)
-        }
-    }
-}
-
-private fun DrawScope.drawNodes(
-    board: Board,
-    geometry: BoardGeometry,
-    connectedColors: Set<PuzzleColor>,
-    nodeScales: Map<Cell, Animatable<Float, AnimationVector1D>>,
-    colorClearAlpha: Map<PuzzleColor, Animatable<Float, AnimationVector1D>> = emptyMap()
-) {
-    val cellSize = geometry.cellSize
-    board.nodes.forEach { node ->
-        val clear = colorClearAlpha[node.color]?.value ?: 1f
-        if (clear <= 0.001f) return@forEach
-        val center = geometry.center(node.cell)
-        val baseRadius = if (node.color in connectedColors) cellSize * 0.38f else cellSize * 0.32f
-        val scale = nodeScales[node.cell]?.value ?: 1f
-        drawCircle(
-            color = node.color.toComposeColor().copy(alpha = clear),
-            radius = baseRadius * scale * (0.4f + 0.6f * clear),
-            center = center
-        )
-    }
-}
-
-private fun DrawScope.drawParticles(
-    particles: List<ParticleBurst>,
-    geometry: BoardGeometry
-) {
-    val cellSize = geometry.cellSize
-    val particleCount = 8
-    particles.forEach { burst ->
-        val progress = burst.progress.value
-        if (progress <= 0f) return@forEach
-        val center = geometry.center(burst.cell)
-        val color = burst.color.toComposeColor().copy(alpha = (1f - progress).coerceIn(0f, 1f))
-        val travelDistance = cellSize * 0.9f * progress
-        val particleRadius = cellSize * 0.06f * (1f - progress * 0.5f)
-
-        for (i in 0 until particleCount) {
-            val angle = (2 * Math.PI / particleCount) * i
-            val dx = (kotlin.math.cos(angle) * travelDistance).toFloat()
-            val dy = (kotlin.math.sin(angle) * travelDistance).toFloat()
-            drawCircle(color = color, radius = particleRadius, center = center + Offset(dx, dy))
-        }
-    }
-}
-
-// FIX: antes el centro salía de board.width * cellWidth; en CUBE/SURFACE (proyección
-// isométrica) eso no es el centro del área dibujada y la onda nacía descentrada.
-private fun DrawScope.drawRipple(layoutWidth: Float, layoutHeight: Float, cellSize: Float, progress: Float) {
-    val boardCenter = Offset(layoutWidth / 2f, layoutHeight / 2f)
-    val maxRadius = kotlin.math.hypot(layoutWidth, layoutHeight) / 2f
-
-    listOf(0f, 0.15f).forEach { delay ->
-        val localProgress = ((progress - delay) / (1f - delay)).coerceIn(0f, 1f)
-        if (localProgress <= 0f) return@forEach
-        val radius = maxRadius * localProgress
-        val alpha = (1f - localProgress) * 0.5f
-        drawCircle(
-            color = Color(0xFFFFD54F).copy(alpha = alpha),
-            radius = radius,
-            center = boardCenter,
-            style = Stroke(width = cellSize * 0.15f)
-        )
     }
 }
 

@@ -1,6 +1,7 @@
 package com.hoshiraflow.app.game
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.hoshiraflow.domain.model.Board
 import com.hoshiraflow.domain.model.BoardTopology
 import com.hoshiraflow.domain.model.Cell
@@ -35,6 +36,9 @@ interface BoardGeometry {
 
     fun clamp(point: Offset): Offset =
         Offset(point.x.coerceIn(0f, width), point.y.coerceIn(0f, height))
+
+    /** Dibuja el fondo del tablero (celdas, caras y líneas) con la forma propia de la topología. */
+    fun DrawScope.drawGrid(board: Board)
 }
 
 /** Grilla cartesiana (campaña, infinito, maestro, timed procedural...). */
@@ -59,6 +63,8 @@ class GridGeometry(
 
     override fun hitClamped(point: Offset): Cell? =
         GridProjection.cellAtClamped(point.x, point.y, width, height, rows, cols)
+
+    override fun DrawScope.drawGrid(board: Board) = drawGridCells(board, this@GridGeometry)
 }
 
 /** Cubo de 1..N bloques (3 caras por bloque) en proyección isométrica. */
@@ -83,6 +89,8 @@ class CubeGeometry(
     }
 
     override fun hit(point: Offset): Cell? = hitTester.hit(point.x, point.y)
+
+    override fun DrawScope.drawGrid(board: Board) = drawCubeFaces(board, this@CubeGeometry)
 
     override fun edgeMidPoint(from: Cell, to: Cell): Offset? {
         val a = CubeProjection.polygonOf(from, rows, layout.cellSize, layout.originX, layout.originY)

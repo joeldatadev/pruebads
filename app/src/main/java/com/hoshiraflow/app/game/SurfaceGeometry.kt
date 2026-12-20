@@ -82,6 +82,8 @@ class SurfaceGeometry(
         return closestCell
     }
 
+    override fun DrawScope.drawGrid(board: Board) = drawSurface(board)
+
     fun DrawScope.drawSurface(board: Board? = null) {
         val strokeColor = Color.White.copy(alpha = 0.35f)
         val centerDotColor = Color.White.copy(alpha = 0.25f)
