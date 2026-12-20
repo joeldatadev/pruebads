@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.hoshiraflow.domain.model.Board
 import com.hoshiraflow.domain.model.Cell
 import com.hoshiraflow.domain.model.Node
+import com.hoshiraflow.domain.model.PlaySource
 import com.hoshiraflow.domain.model.PuzzleColor
 import com.hoshiraflow.domain.repository.DailyChallengeRepository
 import com.hoshiraflow.domain.repository.LevelRepository
@@ -15,6 +16,7 @@ import com.hoshiraflow.domain.usecase.GenerateEmptyCubeUseCase
 import com.hoshiraflow.domain.usecase.GenerateMasterLevelUseCase
 import com.hoshiraflow.domain.usecase.GenerateProceduralLevelUseCase
 import com.hoshiraflow.domain.usecase.GetDailyChallengeSeedUseCase
+import com.hoshiraflow.domain.usecase.RecordLevelCompletionUseCase
 import com.hoshiraflow.domain.usecase.ValidateMoveUseCase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,10 +56,10 @@ class GameViewModel(
     private val checkComplete = CheckLevelCompleteUseCase()
 
     private val generateTimedLevel = com.hoshiraflow.domain.usecase.GenerateTimedLevelUseCase()
+    private val recordLevelCompletion = RecordLevelCompletionUseCase(progressRepository, dailyChallengeRepository)
 
-    private var currentLevelId: Int? = null
-    private var currentDailyEpochDay: Long? = null
-    private var currentSurfaceKey: String? = null
+    /** Fuente de la partida en curso: decide qué se persiste al completar (ver RecordLevelCompletionUseCase). */
+    private var playSource: PlaySource? = null
     private var startTime: Long = 0
 
     private var timedType: com.hoshiraflow.domain.model.TimedModeType? = null
@@ -89,9 +91,7 @@ class GameViewModel(
     }
 
     fun loadLevel(levelId: Int) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        playSource = PlaySource.Campaign(levelId)
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -112,9 +112,7 @@ class GameViewModel(
 
 
     fun loadCubeLevel(levelId: Int) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        playSource = PlaySource.Cube(levelId)
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -134,9 +132,7 @@ class GameViewModel(
     }
 
     fun loadDailyChallenge(epochDay: Long) {
-        currentLevelId = null
-        currentDailyEpochDay = epochDay
-        currentSurfaceKey = null
+        playSource = PlaySource.Daily(epochDay)
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -157,9 +153,7 @@ class GameViewModel(
     }
 
     fun loadSurfaceLevel(shapeIndex: Int, levelId: Int) {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = "${shapeIndex}_$levelId"
+        playSource = PlaySource.Surface(shapeIndex, levelId)
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -183,9 +177,7 @@ class GameViewModel(
      * no hay "nivel completado" que guardar en disco.
      */
     fun loadInfiniteSurfaceLevel(index: Int, seed: Long) {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -215,11 +207,8 @@ class GameViewModel(
     }
 
     fun loadInfiniteLevel(levelId: Int, seed: Long, shape: com.hoshiraflow.domain.model.BoardShape? = null) {
-        // Modo generado: el índice NO es un id de campaña. Si se guardara en currentLevelId,
-        // checkProgress() marcaría como completado el nivel de campaña con el mismo número.
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        // Modo generado: su índice NO es un id de campaña, no persiste progreso.
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -240,11 +229,8 @@ class GameViewModel(
     }
 
     fun loadChallengeLevel(levelId: Int, seed: Long) {
-        // Modo generado: el índice NO es un id de campaña. Si se guardara en currentLevelId,
-        // checkProgress() marcaría como completado el nivel de campaña con el mismo número.
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        // Modo generado: su índice NO es un id de campaña, no persiste progreso.
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -264,11 +250,8 @@ class GameViewModel(
     }
 
     fun loadMasterLevel(levelId: Int, seed: Long = System.currentTimeMillis(), shape: com.hoshiraflow.domain.model.BoardShape? = null) {
-        // Modo generado: el índice NO es un id de campaña. Si se guardara en currentLevelId,
-        // checkProgress() marcaría como completado el nivel de campaña con el mismo número.
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        // Modo generado: su índice NO es un id de campaña, no persiste progreso.
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -293,9 +276,7 @@ class GameViewModel(
     // ==========================================
 
     fun loadDuoCube(levelId: Int, n: Int = 4) {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -307,9 +288,7 @@ class GameViewModel(
     }
 
     fun loadEmptyCube() {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -334,9 +313,7 @@ class GameViewModel(
      * siguiente tablero. La generación va fuera del hilo principal.
      */
     fun loadTimedMode(type: com.hoshiraflow.domain.model.TimedModeType, seed: Long) {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        playSource = PlaySource.Timed
         timedJob?.cancel()
         timedType = type
         timedRandom = kotlin.random.Random(seed)
@@ -634,17 +611,12 @@ class GameViewModel(
                 isLevelComplete = true,
                 elapsedMs = elapsed
             )
+            // Se captura ya: si el jugador cambia de nivel antes de que termine el guardado,
+            // no debe persistirse la fuente nueva.
+            val source = playSource
             viewModelScope.launch {
                 _events.tryEmit(GameEvent.LevelCompleted)
-                currentLevelId?.let { id ->
-                    if (board.topology == com.hoshiraflow.domain.model.BoardTopology.CUBE) {
-                        progressRepository.markCubeLevelCompleted(id)
-                    } else {
-                        progressRepository.markLevelCompleted(id)
-                    }
-                }
-                currentDailyEpochDay?.let { dailyChallengeRepository.markCompleted(it) }
-                currentSurfaceKey?.let { progressRepository.markSurfaceLevelCompleted(it) }
+                recordLevelCompletion(source)
             }
         } else {
             _uiState.value = _uiState.value.copy(connectedColors = newConnectedColors)
