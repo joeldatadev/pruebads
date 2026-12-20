@@ -79,6 +79,7 @@ import com.hoshiraflow.domain.model.CellType
 import com.hoshiraflow.domain.model.PuzzleColor
 import com.hoshiraflow.domain.model.SurfaceFace
 import com.hoshiraflow.domain.model.SurfaceProjection
+import com.hoshiraflow.domain.util.BoardPathing
 import com.hoshiraflow.domain.util.CubeProjection
 import com.hoshiraflow.domain.repository.DailyChallengeRepository
 import com.hoshiraflow.domain.repository.GameSettings
@@ -543,50 +544,6 @@ private fun BoardLayers(
         return Offset(offset.x.coerceIn(0f, layoutWidth), offset.y.coerceIn(0f, layoutHeight))
     }
 
-    fun crossedCellsFrom(startCell: Cell, targetCell: Cell): List<Cell> {
-        if (startCell == targetCell) return emptyList()
-
-        if (board.topology == com.hoshiraflow.domain.model.BoardTopology.SURFACE) {
-            val surface = board.surface ?: return emptyList()
-            return if (surface.isAdjacent(startCell, targetCell)) {
-                listOf(targetCell)
-            } else {
-                // El dedo saltó varias caras en un solo evento de drag: rellena con el
-                // camino más corto entre caras (BFS corto).
-                surface.pathBetween(startCell, targetCell, maxLen = 4)
-            }
-        }
-
-        if (board.topology == com.hoshiraflow.domain.model.BoardTopology.CUBE) {
-            if (startCell.z != targetCell.z) {
-                return listOf(targetCell)
-            }
-            val steps = mutableListOf<Cell>()
-            var row = startCell.row
-            var col = startCell.col
-            while (row != targetCell.row || col != targetCell.col) {
-                when {
-                    row != targetCell.row -> row += if (targetCell.row > row) 1 else -1
-                    else -> col += if (targetCell.col > col) 1 else -1
-                }
-                steps.add(Cell(row, col, targetCell.z))
-            }
-            return steps
-        }
-
-        val steps = mutableListOf<Cell>()
-        var row = startCell.row
-        var col = startCell.col
-        while (row != targetCell.row || col != targetCell.col) {
-            when {
-                row != targetCell.row -> row += if (targetCell.row > row) 1 else -1
-                else -> col += if (targetCell.col > col) 1 else -1
-            }
-            steps.add(Cell(row, col))
-        }
-        return steps
-    }
-
     // Las superficies (pirámide, escalera, zigzag, torre...) varían mucho de forma,
     // así que no fuerzan una proporción fija: SurfaceProjection.fit() ya encaja el
     // modelo completo dentro de cualquier ancho/alto disponible sin recortar caras.
@@ -687,7 +644,7 @@ private fun BoardLayers(
                                 val head = livePath?.lastOrNull() ?: lastTrackedCell
 
                                 if (head != null && targetCell != head) {
-                                    val steps = crossedCellsFrom(head, targetCell)
+                                    val steps = BoardPathing.crossedCells(currentBoardState, head, targetCell)
                                     val validSteps = steps.filter { currentBoardState.cellTypes[it] != CellType.Void }
                                     if (validSteps.isNotEmpty()) {
                                         onDrag(validSteps)
