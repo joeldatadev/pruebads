@@ -39,3 +39,22 @@ Fuera de alcance por decisión del equipo: anuncios (AdFrequencyController, IDs 
 ### Pruebas
 - Nuevas: `TimedCountdownTest` (6), `SwitchPathContractTest` (3). Ejecutar: `./gradlew :domain:test`.
 - Sin compilar en este entorno (sin Android SDK/Kotlin): revisar con `./gradlew :app:assembleDebug` antes de fusionar.
+
+## Fase 3 · Pulido de jugabilidad (rama `fix/fase-3-pulido`, sobre Fase 2)
+
+Base de validación: `integracion-fase-2` (Fase 1 + Fase 2) compiló y pasó `:domain:test` en local. Este lote sigue sin tocar anuncios ni firma, y NO toca las curvas `quadraticTo/cubicTo` (lote visual posterior).
+
+### Decisiones de diseño aplicadas
+1. **Rehacer un color conectado tocando su nodo** (`GameViewModel.onNodeTouched`, `clearColorPath`, `GameScreen`): tocar cualquiera de sus dos nodos reinicia el color a ese nodo y lo quita de `connectedColors`; doble toque lo borra. Tocar una celda intermedia de un color conectado sigue sin hacer nada.
+2. **Vertical en partida** (`GameScreen`): `requestedOrientation = PORTRAIT` mientras `GameScreen` está en composición, se restaura al salir. Para que cambiar de orientación no recree la Activity (y devuelva al menú, porque `screen` no se guarda), el manifest declara `configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"`. Efecto lateral bueno: girar en los menús ya no pierde la pantalla.
+3. **Blur de 18 dp eliminado** (`GameScreen`): el halo de neón ahora son 4 trazos concéntricos translúcidos; ya no hay `RenderEffect` de pantalla completa recalculándose en cada movimiento de dedo (API 31+).
+5. **Confirmación al salir en TimedMode** (`GameScreen`): botón atrás y las salidas del menú de pausa (Niveles / Menú principal) muestran un diálogo; el reloj se pausa mientras está abierto y "Seguir jugando" reanuda (si el jugador ya estaba en pausa, se queda en pausa). Con la partida terminada no se pregunta.
+
+### Warnings
+- `GameScreen`: 6 `.toFloat()` redundantes (portales/switch en `drawGrid`) y 2 `!!` innecesarios sobre `Offset` (`dragPosition`, `clampedEnd`).
+- `LevelCompleteOverlay`: `Icons.AutoMirrored.Filled.ArrowForward`.
+
+### Pendiente
+- Curvas `quadraticTo/cubicTo` (lote visual).
+- Otros `Icons.Filled.ArrowBack` deprecados en las pantallas de selección (no listados en el build; mismo arreglo).
+- `BackHandler` de `MainActivity` en TimedMode queda como respaldo (partida terminada); su comentario está desactualizado.

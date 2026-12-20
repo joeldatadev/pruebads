@@ -10,7 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -120,7 +120,7 @@ fun LevelCompleteOverlay(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Siguiente", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Icon(Icons.Filled.ArrowForward, contentDescription = null, tint = Color.White)
+                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Color.White)
                                 }
                             }
                         }

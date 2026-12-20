@@ -541,12 +541,16 @@ class GameViewModel(
         if (inputBlocked()) return
         val board = _uiState.value.board ?: return
         if (_uiState.value.isLevelComplete) return
-        if (color in _uiState.value.connectedColors) return
 
         val path = board.paths[color] ?: emptyList()
         val node = board.nodes.firstOrNull { it.cell == cell && it.color == color }
+        val isConnected = color in _uiState.value.connectedColors
+        // Un color ya conectado solo se rehace tocando uno de sus dos nodos.
+        if (isConnected && node == null) return
 
         val newBoard = when {
+            // Rehacer: reinicia el color a solo ese nodo; checkProgress lo quita de conectados.
+            isConnected -> board.withPath(color, listOf(cell))
             // Resume: Si tocamos la punta del camino, no cambiamos nada, solo activamos el color
             path.isNotEmpty() && path.last() == cell -> {
                 board
@@ -616,7 +620,6 @@ class GameViewModel(
     fun clearColorPath(color: PuzzleColor) {
         if (inputBlocked()) return
         val board = _uiState.value.board ?: return
-        if (color in _uiState.value.connectedColors) return
 
         val newBoard = board.clearPath(color)
         _uiState.update {

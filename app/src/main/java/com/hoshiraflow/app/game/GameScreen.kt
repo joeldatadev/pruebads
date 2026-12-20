@@ -32,6 +32,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.Button
 import android.content.Context
@@ -51,7 +56,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -137,6 +141,44 @@ fun GameScreen(
             lifecycleOwner?.lifecycle?.removeObserver(observer)
             viewModel.onScreenDisposed()
         }
+    }
+
+    // Partida siempre en vertical (el tablero y los overlays están pensados para portrait).
+    // Con configChanges en el manifest esto no recrea la Activity ni pierde la navegación.
+    val activity = remember(context) { context.findActivity() }
+    DisposableEffect(activity) {
+        val previous = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        onDispose { activity?.requestedOrientation = previous }
+    }
+
+    // Salir a mitad de una partida cronometrada pide confirmación (y pausa el reloj mientras tanto).
+    var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pausedByDialog by remember { mutableStateOf(false) }
+    fun requestExit(action: () -> Unit) {
+        if (timedModeType != null && !uiState.timedFinished) {
+            pausedByDialog = !uiState.isPaused
+            viewModel.setPaused(true)
+            pendingExit = action
+        } else {
+            action()
+        }
+    }
+    BackHandler(enabled = timedModeType != null && !uiState.timedFinished) {
+        requestExit(onBackToLevelSelect)
+    }
+    pendingExit?.let { action ->
+        val dismiss = {
+            pendingExit = null
+            if (pausedByDialog) viewModel.setPaused(false)
+        }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("¿Salir de la partida?") },
+            text = { Text("Perderás el progreso de esta partida cronometrada.") },
+            confirmButton = { TextButton(onClick = { pendingExit = null; action() }) { Text("Salir") } },
+            dismissButton = { TextButton(onClick = dismiss) { Text("Seguir jugando") } }
+        )
     }
 
     // El ripple de "nivel completo" se veía tapado al instante por el overlay: se retrasa
@@ -401,8 +443,8 @@ fun GameScreen(
                                 viewModel.restartLevel()
                                 onLevelRestarted()
                             },
-                            onGoToLevelSelect = onBackToLevelSelect,
-                            onGoToMainMenu = onGoToMainMenu
+                            onGoToLevelSelect = { requestExit(onBackToLevelSelect) },
+                            onGoToMainMenu = { requestExit(onGoToMainMenu) }
                         )
                     }
                 }
@@ -422,6 +464,9 @@ private suspend fun animateSnap(scales: MutableMap<Cell, Animatable<Float, Anima
     anim.animateTo(1.35f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
     anim.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
 }
+
+private val GLOW_WIDTHS = floatArrayOf(0.95f, 0.78f, 0.62f, 0.46f)
+private val GLOW_ALPHAS = floatArrayOf(0.05f, 0.08f, 0.12f, 0.18f)
 
 private data class ParticleBurst(
     val cell: Cell,
@@ -587,7 +632,7 @@ private fun BoardLayers(
             .fillMaxSize()
             .onSizeChanged { boardBoxSize = it }
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().blur(18.dp)) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
             layoutWidth = size.width
             layoutHeight = size.height
             if (board.topology == com.hoshiraflow.domain.model.BoardTopology.SURFACE) {
@@ -635,7 +680,7 @@ private fun BoardLayers(
                             val pathColor = liveBoard.paths.entries.firstOrNull { downCell in it.value }?.key
                             val candidate = node?.color ?: pathColor
 
-                            if (candidate != null && candidate !in liveConnected) {
+                            if (candidate != null && (candidate !in liveConnected || node != null)) {
                                 val isDoubleTap = node != null && downCell == lastTapCell && (now - lastTapTime) < 300
                                 if (isDoubleTap) {
                                     onClearColor(candidate)
@@ -873,8 +918,8 @@ private fun DrawScope.drawGrid(
                         for (i in 0 until 4) {
                             val angle = (i * 90) * (Math.PI / 180).toFloat()
                             val offset = Offset(
-                                (kotlin.math.cos(angle) * cellSize * 0.25f).toFloat(),
-                                (kotlin.math.sin(angle) * cellSize * 0.25f).toFloat()
+                                kotlin.math.cos(angle) * cellSize * 0.25f,
+                                kotlin.math.sin(angle) * cellSize * 0.25f
                             )
                             drawCircle(
                                 color = Color.White.copy(alpha = 0.6f),
@@ -911,12 +956,12 @@ private fun DrawScope.drawGrid(
                         val angle = (i * 60) * (Math.PI / 180).toFloat()
                         val length = if (isOccupied) 0.25f else 0.22f
                         val start = center + Offset(
-                            (kotlin.math.cos(angle) * cellSize * 0.12f).toFloat(),
-                            (kotlin.math.sin(angle) * cellSize * 0.12f).toFloat()
+                            kotlin.math.cos(angle) * cellSize * 0.12f,
+                            kotlin.math.sin(angle) * cellSize * 0.12f
                         )
                         val end = center + Offset(
-                            (kotlin.math.cos(angle) * cellSize * length).toFloat(),
-                            (kotlin.math.sin(angle) * cellSize * length).toFloat()
+                            kotlin.math.cos(angle) * cellSize * length,
+                            kotlin.math.sin(angle) * cellSize * length
                         )
                         drawLine(
                             color = targetColor,
@@ -990,8 +1035,20 @@ private fun DrawScope.drawPaths(
         val clear = colorClearAlpha[pathColor]?.value ?: 1f
         if (clear <= 0.001f) return
         val baseColor = pathColor.toComposeColor()
-        val strokeWidth = if (glow) cellSize * 0.55f else cellSize * 0.28f
-        val baseAlpha = if (glow) 0.55f else 1f
+        if (glow) {
+            // Halo de neón por capas concéntricas: sin blur (RenderEffect), así no se
+            // recalcula un desenfoque de pantalla completa en cada movimiento de dedo.
+            for (i in GLOW_WIDTHS.indices) {
+                drawPath(
+                    path = path,
+                    color = baseColor.copy(alpha = GLOW_ALPHAS[i] * clear),
+                    style = Stroke(width = cellSize * GLOW_WIDTHS[i], cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+            return
+        }
+        val strokeWidth = cellSize * 0.28f
+        val baseAlpha = 1f
         drawPath(
             path = path,
             color = baseColor.copy(alpha = baseAlpha * clear),
@@ -1101,7 +1158,7 @@ private fun DrawScope.drawPaths(
             }
 
             val lastCenter = cellCenter(lastCell, cellWidth, cellHeight, cellSize, board, layoutWidth, layoutHeight, cubeOriginX, cubeOriginY, surfaceGeometry)
-            val dx = dragPosition!!.x - lastCenter.x
+            val dx = dragPosition.x - lastCenter.x
             val dy = dragPosition.y - lastCenter.y
 
             val maxReach = cellSize * 0.8f
@@ -1115,7 +1172,7 @@ private fun DrawScope.drawPaths(
             } else {
                 dragPosition
             }
-            currentPath.lineTo(clampedEnd!!.x, clampedEnd.y)
+            currentPath.lineTo(clampedEnd.x, clampedEnd.y)
             pathHasPoints = true
         }
 
@@ -1302,6 +1359,15 @@ private fun Context.findLifecycleOwner(): LifecycleOwner? {
     var ctx: Context? = this
     while (ctx is ContextWrapper) {
         if (ctx is LifecycleOwner) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
         ctx = ctx.baseContext
     }
     return null
