@@ -67,3 +67,28 @@ Decisión de producto: se eliminan por completo los modos **Switch** (interrupto
 - **Tests:** `GenerateSpecialModesPairIdTest` queda solo con Challenge; `ValidateMoveUseCaseTest` pierde el caso del color mutado por Switch.
 - **Compatibilidad:** no hay claves de progreso propias de Switch/Portal, así que no hace falta migrar DataStore. Nota: `loadPortalLevel`/`loadSwitchLevel` asignaban `currentLevelId = levelId`, por lo que completar esos niveles marcaba como completado el nivel de campaña con el mismo número; al retirar los modos desaparece ese efecto, pero el progreso de campaña ya contaminado no se revierte.
 - Sin compilar en este entorno: verificar con `./gradlew :domain:test :app:assembleDebug`.
+
+## Etapa 5 · Racha Timed, proximidad a la pareja y tablero perfecto (rama `etapa5`, base `etapa4-renderers` 886a537)
+
+No toca anuncios, firma, AGP/Compose, `SettingsScreen` ni los renderers de Etapa 4 (`BoardGeometry`, `GridRenderer`, `CubeRenderer`, `PathRenderer`, `NodeRenderer`, `EffectsRenderer`): la proximidad reutiliza `nodeScales` (que `NodeRenderer` ya lee) y el tablero perfecto reutiliza `rippleProgress`.
+
+### Reglas (puras, en `:domain`, con tests)
+- `TimedStreak`: multiplicador `1 + niveles_limpios/2`, tope 3x (1,1,2,2,3...). Sin límite de tiempo entre niveles. Reiniciar, borrar o rehacer un color rompe la racha y "ensucia" el nivel (un nivel sucio no cuenta para la nueva racha). Las jugadas inválidas NO la rompen. Los puntos de cada nivel usan el multiplicador vigente al resolverlo.
+- `PairProximityRule` + `PairProximityTracker`: distancia en pasos (BFS acotado, por topología: plano, cubo con aristas, superficie; respeta Void/Blocked). 1 paso = ADJACENT, 2 = NEAR. Solo dispara al SUBIR de nivel; retroceder y volver a acercarse dispara otra vez.
+- `PerfectBoardTracker`: error = jugada inválida (con el throttle de 150 ms), rehacer/borrar un trazo en curso, o reiniciar. Retroceder sobre el propio trazo no cuenta. No conoce tipos de celda, así que funciona sin Portales/Interruptores.
+
+### App
+- `GameViewModel`: contabiliza lo anterior; eventos nuevos `GameEvent.PairNear` y `GameEvent.PerfectBoard`; `GameUiState` suma `timedStreak`, `timedMultiplier`, `isPerfectBoard`.
+- `GameScreen`: chip "🔥 ×N" en la barra de Timed (solo si N>1); pulso del nodo pareja (1.12x NEAR / 1.22x ADJACENT) con micro-háptico; en Maestro, segunda onda de ripple y overlay tras 1.15 s.
+- `HapticController`: `onPairNear` (4 ms/30), `onPairAdjacent` (8 ms/75), `onPerfectBoard`.
+- `LevelCompleteOverlay`: insignia "¡Tablero perfecto!".
+
+### Supuestos a confirmar (las reglas no estaban especificadas)
+1. Racha: +1x cada 2 niveles limpios. Si quieres otra curva, es solo `TimedStreak.STEP` / `MAX_MULTIPLIER`.
+2. "Limpio" = sin reiniciar/borrar/rehacer. Jugada inválida no rompe.
+3. Perfecto = 0 jugadas inválidas + 0 rehacer + 0 reinicios. En tableros grandes de Maestro rozar otro color cuenta como error: si resulta demasiado estricto, se puede tolerar N inválidas en `PerfectBoardTracker`.
+4. El tablero perfecto no se persiste (no hay récord ni estrella nueva).
+
+### Pruebas
+- Nuevas: `TimedStreakTest`, `PerfectBoardTrackerTest`, `PairProximityRuleTest`. `./gradlew :domain:test :app:assembleDebug`.
+- Sin compilar en este entorno.

@@ -15,13 +15,19 @@ import androidx.compose.ui.unit.dp
 import com.hoshiraflow.domain.model.Board
 import com.hoshiraflow.domain.model.Cell
 import com.hoshiraflow.domain.model.FaceDir
+import com.hoshiraflow.domain.model.SurfaceFace
 import com.hoshiraflow.domain.model.SurfaceModel
 import com.hoshiraflow.domain.model.SurfaceProjection
+import com.hoshiraflow.domain.util.Polygons
 
-class SurfaceGeometry(val model: SurfaceModel, width: Float, height: Float) {
+class SurfaceGeometry(
+    val model: SurfaceModel,
+    override val width: Float,
+    override val height: Float
+) : BoardGeometry {
 
     val layout = SurfaceProjection.fit(model, width, height)
-    val cellSize get() = layout.cellSize
+    override val cellSize: Float get() = layout.cellSize
 
     val polys = model.faces.map {
         SurfaceProjection.polygon(it, layout.cellSize, layout.originX, layout.originY)
@@ -38,8 +44,22 @@ class SurfaceGeometry(val model: SurfaceModel, width: Float, height: Float) {
         f.toCell() to Offset(polys[i].map { it.first }.average().toFloat(), polys[i].map { it.second }.average().toFloat())
     }.toMap()
 
+    private val polyByCell: Map<Cell, List<Pair<Float, Float>>> =
+        model.faces.mapIndexed { i, f -> f.toCell() to polys[i] }.toMap()
+
+    override fun center(cell: Cell): Offset = centers[cell] ?: Offset.Zero
+
+    override fun edgeMidPoint(from: Cell, to: Cell): Offset? {
+        val a = polyByCell[from]
+            ?: SurfaceProjection.polygon(SurfaceFace.fromCell(from), layout.cellSize, layout.originX, layout.originY)
+        val b = polyByCell[to]
+            ?: SurfaceProjection.polygon(SurfaceFace.fromCell(to), layout.cellSize, layout.originX, layout.originY)
+        return Polygons.sharedEdgeMidpoint(a, b)?.let { Offset(it.first, it.second) }
+    }
+
     /** Búsqueda de frente a atrás para dar prioridad a las caras frontales visibles. */
-    fun hit(p: Offset): Cell? {
+    override fun hit(point: Offset): Cell? {
+        val p = point
         for (i in polys.indices.reversed()) {
             if (inside(polys[i], p)) return model.faces[i].toCell()
         }
@@ -61,6 +81,8 @@ class SurfaceGeometry(val model: SurfaceModel, width: Float, height: Float) {
         }
         return closestCell
     }
+
+    override fun DrawScope.drawGrid(board: Board) = drawSurface(board)
 
     fun DrawScope.drawSurface(board: Board? = null) {
         val strokeColor = Color.White.copy(alpha = 0.35f)

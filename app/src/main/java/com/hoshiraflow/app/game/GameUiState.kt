@@ -25,5 +25,10 @@ data class GameUiState(
     val timedFinished: Boolean = false,
     val timedBestScore: Int = 0,
     val timedGenerating: Boolean = false,
-    val isPaused: Boolean = false
+    val isPaused: Boolean = false,
+    // Racha del modo cronometrado: niveles limpios seguidos y multiplicador vigente (1x..3x).
+    val timedStreak: Int = 0,
+    val timedMultiplier: Int = 1,
+    // Maestro: el nivel recién resuelto fue un "tablero perfecto".
+    val isPerfectBoard: Boolean = false
 )

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 fun LevelCompleteOverlay(
     visible: Boolean,
     elapsedMs: Long?,
+    isPerfect: Boolean = false,
     onNextLevel: () -> Unit,
     onBackToLevelSelect: () -> Unit
 ) {
@@ -91,6 +92,23 @@ fun LevelCompleteOverlay(
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
+
+                        if (isPerfect) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "✨ ¡Tablero perfecto!",
+                                color = Color(0xFFF59E0B),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "Sin errores, reinicios ni rehacer",
+                                color = Color(0xFFFCD34D).copy(alpha = 0.8f),
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(8.dp))
 

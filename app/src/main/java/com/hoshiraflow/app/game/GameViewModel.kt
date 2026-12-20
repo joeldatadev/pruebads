@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.hoshiraflow.domain.model.Board
 import com.hoshiraflow.domain.model.Cell
 import com.hoshiraflow.domain.model.Node
+import com.hoshiraflow.domain.model.PlaySource
 import com.hoshiraflow.domain.model.PuzzleColor
 import com.hoshiraflow.domain.repository.DailyChallengeRepository
 import com.hoshiraflow.domain.repository.LevelRepository
@@ -15,6 +16,7 @@ import com.hoshiraflow.domain.usecase.GenerateEmptyCubeUseCase
 import com.hoshiraflow.domain.usecase.GenerateMasterLevelUseCase
 import com.hoshiraflow.domain.usecase.GenerateProceduralLevelUseCase
 import com.hoshiraflow.domain.usecase.GetDailyChallengeSeedUseCase
+import com.hoshiraflow.domain.usecase.RecordLevelCompletionUseCase
 import com.hoshiraflow.domain.usecase.ValidateMoveUseCase
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,6 +33,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import com.hoshiraflow.domain.model.PerfectBoardTracker
+import com.hoshiraflow.domain.model.TimedStreak
+import com.hoshiraflow.domain.util.PairProximityRule
+import com.hoshiraflow.domain.util.PairProximityTracker
 import com.hoshiraflow.domain.model.TimedCountdown
 
 class GameViewModel(
@@ -54,10 +60,10 @@ class GameViewModel(
     private val checkComplete = CheckLevelCompleteUseCase()
 
     private val generateTimedLevel = com.hoshiraflow.domain.usecase.GenerateTimedLevelUseCase()
+    private val recordLevelCompletion = RecordLevelCompletionUseCase(progressRepository, dailyChallengeRepository)
 
-    private var currentLevelId: Int? = null
-    private var currentDailyEpochDay: Long? = null
-    private var currentSurfaceKey: String? = null
+    /** Fuente de la partida en curso: decide qué se persiste al completar (ver RecordLevelCompletionUseCase). */
+    private var playSource: PlaySource? = null
     private var startTime: Long = 0
 
     private var timedType: com.hoshiraflow.domain.model.TimedModeType? = null
@@ -69,6 +75,49 @@ class GameViewModel(
     private var userPaused: Boolean = false
     private var pausedAtMs: Long = 0L
     private var lastInvalidAtMs: Long = 0L
+
+    // Etapa 5: racha (Timed), tablero perfecto (Maestro) y proximidad a la pareja (todos los modos).
+    private var streak = TimedStreak()
+    private var levelDirty = false
+    private var isMasterMode = false
+    private fun resetStageTrackers(master: Boolean = false) {
+        isMasterMode = master
+        perfectTracker.reset()
+        proximityTracker.resetAll()
+    }
+    private val perfectTracker = PerfectBoardTracker()
+    private val proximityTracker = PairProximityTracker()
+
+    private fun publishStreak() {
+        _uiState.update { it.copy(timedStreak = streak.streak, timedMultiplier = streak.multiplier) }
+    }
+
+    /** Reiniciar / borrar / rehacer: rompe la racha (si hay) y ensucia el nivel actual. */
+    private fun breakStreak() {
+        if (timedType == null) return
+        levelDirty = true
+        if (streak.streak != 0) {
+            streak = streak.broken()
+            publishStreak()
+        }
+    }
+
+    private fun registerRewrite() {
+        perfectTracker.onRewrite()
+        breakStreak()
+    }
+
+    private fun emitProximity(board: Board, color: PuzzleColor) {
+        if (color in _uiState.value.connectedColors) {
+            proximityTracker.reset(color)
+            return
+        }
+        val eval = PairProximityRule.evaluate(board, color)
+        val target = eval.target ?: return
+        proximityTracker.onLevel(color, eval.level)?.let {
+            _events.tryEmit(GameEvent.PairNear(color, target, it))
+        }
+    }
 
     /** Los generadores (cubo, superficie, maestro...) pueden tardar: nunca en el hilo principal. */
     private suspend fun <T> generateOffMain(block: () -> T): Result<T> =
@@ -84,14 +133,14 @@ class GameViewModel(
         val now = SystemClock.elapsedRealtime()
         if (now - lastInvalidAtMs >= 150L) {
             lastInvalidAtMs = now
+            perfectTracker.onInvalidMove()
             _events.tryEmit(GameEvent.InvalidMove)
         }
     }
 
     fun loadLevel(levelId: Int) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        playSource = PlaySource.Campaign(levelId)
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -112,9 +161,8 @@ class GameViewModel(
 
 
     fun loadCubeLevel(levelId: Int) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        playSource = PlaySource.Cube(levelId)
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -134,9 +182,8 @@ class GameViewModel(
     }
 
     fun loadDailyChallenge(epochDay: Long) {
-        currentLevelId = null
-        currentDailyEpochDay = epochDay
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        playSource = PlaySource.Daily(epochDay)
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -157,9 +204,8 @@ class GameViewModel(
     }
 
     fun loadSurfaceLevel(shapeIndex: Int, levelId: Int) {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = "${shapeIndex}_$levelId"
+        resetStageTrackers(master = false)
+        playSource = PlaySource.Surface(shapeIndex, levelId)
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -183,9 +229,8 @@ class GameViewModel(
      * no hay "nivel completado" que guardar en disco.
      */
     fun loadInfiniteSurfaceLevel(index: Int, seed: Long) {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -215,9 +260,9 @@ class GameViewModel(
     }
 
     fun loadInfiniteLevel(levelId: Int, seed: Long, shape: com.hoshiraflow.domain.model.BoardShape? = null) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        // Modo generado: su índice NO es un id de campaña, no persiste progreso.
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -238,9 +283,9 @@ class GameViewModel(
     }
 
     fun loadChallengeLevel(levelId: Int, seed: Long) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        // Modo generado: su índice NO es un id de campaña, no persiste progreso.
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -260,11 +305,14 @@ class GameViewModel(
     }
 
     fun loadMasterLevel(levelId: Int, seed: Long = System.currentTimeMillis(), shape: com.hoshiraflow.domain.model.BoardShape? = null) {
-        currentLevelId = levelId
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = true)
+        // Modo generado: su índice NO es un id de campaña, no persiste progreso.
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
+        isMasterMode = true
+        perfectTracker.reset()
+        proximityTracker.resetAll()
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
             generateOffMain {
@@ -287,9 +335,8 @@ class GameViewModel(
     // ==========================================
 
     fun loadDuoCube(levelId: Int, n: Int = 4) {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -301,9 +348,8 @@ class GameViewModel(
     }
 
     fun loadEmptyCube() {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
         viewModelScope.launch {
@@ -328,14 +374,16 @@ class GameViewModel(
      * siguiente tablero. La generación va fuera del hilo principal.
      */
     fun loadTimedMode(type: com.hoshiraflow.domain.model.TimedModeType, seed: Long) {
-        currentLevelId = null
-        currentDailyEpochDay = null
-        currentSurfaceKey = null
+        resetStageTrackers(master = false)
+        playSource = PlaySource.Timed
         timedJob?.cancel()
         timedType = type
         timedRandom = kotlin.random.Random(seed)
         timedGenerating = false
         userPaused = false
+        streak = TimedStreak()
+        levelDirty = false
+        proximityTracker.resetAll()
         val run = ++timedRun
 
         val initialMs = when (type) {
@@ -430,7 +478,11 @@ class GameViewModel(
         val type = timedType ?: return
         val state = _uiState.value
         val colors = state.board?.nodes?.map { it.color }?.distinct()?.size ?: 0
-        val newScore = state.timedScore + colors * 10
+        // Los puntos usan el multiplicador vigente (si hubo error en este nivel, la racha ya se rompió).
+        val newScore = state.timedScore + streak.points(colors * 10)
+        streak = streak.onLevelSolved(clean = !levelDirty)
+        levelDirty = false
+        proximityTracker.resetAll()
         val newLevelsSolved = state.timedLevelsSolved + 1
         val run = timedRun
         val elapsedSeconds = timedCountdown?.elapsedSeconds ?: 0
@@ -438,7 +490,14 @@ class GameViewModel(
         timedGenerating = true
         syncClock()
         _uiState.update {
-            it.copy(timedScore = newScore, timedLevelsSolved = newLevelsSolved, timedGenerating = true, activeColor = null)
+            it.copy(
+                timedScore = newScore,
+                timedLevelsSolved = newLevelsSolved,
+                timedGenerating = true,
+                activeColor = null,
+                timedStreak = streak.streak,
+                timedMultiplier = streak.multiplier
+            )
         }
 
         viewModelScope.launch {
@@ -502,13 +561,17 @@ class GameViewModel(
 
         val newBoard = when {
             // Rehacer: reinicia el color a solo ese nodo; checkProgress lo quita de conectados.
-            isConnected -> board.withPath(color, listOf(cell))
+            isConnected -> {
+                registerRewrite()
+                board.withPath(color, listOf(cell))
+            }
             // Resume: Si tocamos la punta del camino, no cambiamos nada, solo activamos el color
             path.isNotEmpty() && path.last() == cell -> {
                 board
             }
             // Reinicio: Si tocamos el nodo inicial y ya había camino, reiniciamos a solo ese nodo
             node != null && path.firstOrNull() == cell -> {
+                if (path.size > 1) registerRewrite()
                 board.withPath(color, listOf(cell))
             }
             // Trim/Resume: Si tocamos una casilla que ya está en el camino, recortamos hasta ahí
@@ -528,6 +591,9 @@ class GameViewModel(
             activeColor = color
         )
         
+        // Nivel de proximidad de partida: no dispara feedback, solo evita un "salto" al reanudar.
+        proximityTracker.sync(color, PairProximityRule.evaluate(newBoard, color).level)
+
         if (newBoard !== board) {
             checkProgress(newBoard, color, cell)
         }
@@ -556,6 +622,7 @@ class GameViewModel(
         }
 
         _uiState.update { it.copy(board = board) }
+        emitProximity(board, color)
     }
 
     fun onDragEnd() {
@@ -565,6 +632,9 @@ class GameViewModel(
     fun clearColorPath(color: PuzzleColor) {
         if (inputBlocked()) return
         val board = _uiState.value.board ?: return
+
+        if ((board.paths[color]?.size ?: 0) > 1) registerRewrite()
+        proximityTracker.reset(color)
 
         val newBoard = board.clearPath(color)
         _uiState.update {
@@ -577,6 +647,9 @@ class GameViewModel(
         if (timedGenerating) return
         val board = _uiState.value.board ?: return
         val clearedBoard = board.copy(paths = emptyMap())
+        perfectTracker.onRestart()
+        breakStreak()
+        proximityTracker.resetAll()
         userPaused = false
         _uiState.update {
             it.copy(
@@ -584,6 +657,7 @@ class GameViewModel(
                 connectedColors = emptySet(),
                 activeColor = null,
                 isLevelComplete = false,
+                isPerfectBoard = false,
                 isPaused = false,
                 elapsedMs = null
             )
@@ -623,22 +697,20 @@ class GameViewModel(
 
         if (isLevelComplete && !_uiState.value.isLevelComplete) {
             val elapsed = System.currentTimeMillis() - startTime
+            val perfect = isMasterMode && perfectTracker.isPerfect
             _uiState.value = _uiState.value.copy(
                 connectedColors = newConnectedColors,
                 isLevelComplete = true,
-                elapsedMs = elapsed
+                elapsedMs = elapsed,
+                isPerfectBoard = perfect
             )
+            // Se captura ya: si el jugador cambia de nivel antes de que termine el guardado,
+            // no debe persistirse la fuente nueva.
+            val source = playSource
             viewModelScope.launch {
                 _events.tryEmit(GameEvent.LevelCompleted)
-                currentLevelId?.let { id ->
-                    if (board.topology == com.hoshiraflow.domain.model.BoardTopology.CUBE) {
-                        progressRepository.markCubeLevelCompleted(id)
-                    } else {
-                        progressRepository.markLevelCompleted(id)
-                    }
-                }
-                currentDailyEpochDay?.let { dailyChallengeRepository.markCompleted(it) }
-                currentSurfaceKey?.let { progressRepository.markSurfaceLevelCompleted(it) }
+                if (perfect) _events.tryEmit(GameEvent.PerfectBoard)
+                recordLevelCompletion(source)
             }
         } else {
             _uiState.value = _uiState.value.copy(connectedColors = newConnectedColors)
