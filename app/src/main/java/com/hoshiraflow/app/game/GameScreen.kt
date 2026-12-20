@@ -629,7 +629,7 @@ private fun BoardLayers(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(boardKey, System.identityHashCode(board.nodes)) {
+                .pointerInput(boardKey, System.identityHashCode(board.nodes), surfaceGeometry) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val downCell = offsetToCell(down.position)
