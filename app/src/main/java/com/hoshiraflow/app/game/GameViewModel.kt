@@ -215,7 +215,9 @@ class GameViewModel(
     }
 
     fun loadInfiniteLevel(levelId: Int, seed: Long, shape: com.hoshiraflow.domain.model.BoardShape? = null) {
-        currentLevelId = levelId
+        // Modo generado: el índice NO es un id de campaña. Si se guardara en currentLevelId,
+        // checkProgress() marcaría como completado el nivel de campaña con el mismo número.
+        currentLevelId = null
         currentDailyEpochDay = null
         currentSurfaceKey = null
         timedJob?.cancel()
@@ -238,7 +240,9 @@ class GameViewModel(
     }
 
     fun loadChallengeLevel(levelId: Int, seed: Long) {
-        currentLevelId = levelId
+        // Modo generado: el índice NO es un id de campaña. Si se guardara en currentLevelId,
+        // checkProgress() marcaría como completado el nivel de campaña con el mismo número.
+        currentLevelId = null
         currentDailyEpochDay = null
         currentSurfaceKey = null
         timedJob?.cancel()
@@ -260,7 +264,9 @@ class GameViewModel(
     }
 
     fun loadMasterLevel(levelId: Int, seed: Long = System.currentTimeMillis(), shape: com.hoshiraflow.domain.model.BoardShape? = null) {
-        currentLevelId = levelId
+        // Modo generado: el índice NO es un id de campaña. Si se guardara en currentLevelId,
+        // checkProgress() marcaría como completado el nivel de campaña con el mismo número.
+        currentLevelId = null
         currentDailyEpochDay = null
         currentSurfaceKey = null
         timedJob?.cancel()
