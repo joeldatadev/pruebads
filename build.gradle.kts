@@ -5,6 +5,8 @@ buildscript {
         google()
     }
     dependencies {
+        // Se mantiene R8 9.4.17 por compatibilidad con Kotlin 2.4.20 / AGP 8.8.0.
+        // No quitar hasta validar `assembleRelease` sin esta línea.
         classpath("com.android.tools:r8:9.4.17")
     }
 }

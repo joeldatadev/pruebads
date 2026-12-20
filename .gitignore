@@ -20,8 +20,6 @@ build/
 # Gradle files
 .gradle/
 build/
-gradlew
-gradlew.bat
 
 # Note: If you want to force wrapper files to be tracked, uncomment:
 # !gradle/wrapper/gradle-wrapper.jar

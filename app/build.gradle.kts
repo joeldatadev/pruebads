@@ -31,15 +31,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // TEMPORAL: firma con el keystore de debug para poder generar e
-            // instalar un APK de release YA, sin esperar al keystore real de
-            // Play Store. Bórralo cuando tengas tu keystore de producción.
-            //   signingConfig = signingConfigs.getByName("debug")
-
-            // Sube automáticamente el mapping file de R8 a Crashlytics, para
-            // que los stack traces de crashes en producción salgan legibles
-            // (nombres de clase/metodo reales, no ofuscados) en la consola.
-
         }
     }
     compileOptions {
