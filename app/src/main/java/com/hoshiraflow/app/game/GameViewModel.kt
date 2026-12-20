@@ -80,6 +80,11 @@ class GameViewModel(
     private var streak = TimedStreak()
     private var levelDirty = false
     private var isMasterMode = false
+    private fun resetStageTrackers(master: Boolean = false) {
+        isMasterMode = master
+        perfectTracker.reset()
+        proximityTracker.resetAll()
+    }
     private val perfectTracker = PerfectBoardTracker()
     private val proximityTracker = PairProximityTracker()
 
@@ -134,6 +139,7 @@ class GameViewModel(
     }
 
     fun loadLevel(levelId: Int) {
+        resetStageTrackers(master = false)
         playSource = PlaySource.Campaign(levelId)
         timedJob?.cancel()
         timedType = null
@@ -155,6 +161,7 @@ class GameViewModel(
 
 
     fun loadCubeLevel(levelId: Int) {
+        resetStageTrackers(master = false)
         playSource = PlaySource.Cube(levelId)
         timedJob?.cancel()
         timedType = null
@@ -175,6 +182,7 @@ class GameViewModel(
     }
 
     fun loadDailyChallenge(epochDay: Long) {
+        resetStageTrackers(master = false)
         playSource = PlaySource.Daily(epochDay)
         timedJob?.cancel()
         timedType = null
@@ -196,6 +204,7 @@ class GameViewModel(
     }
 
     fun loadSurfaceLevel(shapeIndex: Int, levelId: Int) {
+        resetStageTrackers(master = false)
         playSource = PlaySource.Surface(shapeIndex, levelId)
         timedJob?.cancel()
         timedType = null
@@ -220,6 +229,7 @@ class GameViewModel(
      * no hay "nivel completado" que guardar en disco.
      */
     fun loadInfiniteSurfaceLevel(index: Int, seed: Long) {
+        resetStageTrackers(master = false)
         playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
@@ -250,6 +260,7 @@ class GameViewModel(
     }
 
     fun loadInfiniteLevel(levelId: Int, seed: Long, shape: com.hoshiraflow.domain.model.BoardShape? = null) {
+        resetStageTrackers(master = false)
         // Modo generado: su índice NO es un id de campaña, no persiste progreso.
         playSource = PlaySource.Generated
         timedJob?.cancel()
@@ -272,6 +283,7 @@ class GameViewModel(
     }
 
     fun loadChallengeLevel(levelId: Int, seed: Long) {
+        resetStageTrackers(master = false)
         // Modo generado: su índice NO es un id de campaña, no persiste progreso.
         playSource = PlaySource.Generated
         timedJob?.cancel()
@@ -293,6 +305,7 @@ class GameViewModel(
     }
 
     fun loadMasterLevel(levelId: Int, seed: Long = System.currentTimeMillis(), shape: com.hoshiraflow.domain.model.BoardShape? = null) {
+        resetStageTrackers(master = true)
         // Modo generado: su índice NO es un id de campaña, no persiste progreso.
         playSource = PlaySource.Generated
         timedJob?.cancel()
@@ -322,6 +335,7 @@ class GameViewModel(
     // ==========================================
 
     fun loadDuoCube(levelId: Int, n: Int = 4) {
+        resetStageTrackers(master = false)
         playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
@@ -334,6 +348,7 @@ class GameViewModel(
     }
 
     fun loadEmptyCube() {
+        resetStageTrackers(master = false)
         playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
@@ -359,6 +374,7 @@ class GameViewModel(
      * siguiente tablero. La generación va fuera del hilo principal.
      */
     fun loadTimedMode(type: com.hoshiraflow.domain.model.TimedModeType, seed: Long) {
+        resetStageTrackers(master = false)
         playSource = PlaySource.Timed
         timedJob?.cancel()
         timedType = type
