@@ -56,7 +56,7 @@ class ValidateMoveUseCase {
             // (p. ej. datos con pairId por defecto = 0). Se compara contra el color del
             // nodo de inicio y NO contra `color`: en modo Switch el color activo muta
             // a mitad del trazo y el nodo destino conserva el color base.
-            if (nodeAtTarget.color != startNode?.color) return Result.Invalid
+            if (nodeAtTarget.color != startNode.color) return Result.Invalid
         }
 
         val nodesForColor = board.nodes.filter { it.color == color }

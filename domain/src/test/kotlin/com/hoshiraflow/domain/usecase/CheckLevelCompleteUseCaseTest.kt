@@ -66,7 +66,7 @@ class CheckLevelCompleteUseCaseTest {
     }
 
     @Test
-    fun `nivel completo cuando todos los colores conectan Y el tablero esta 100% lleno`() {
+    fun `nivel completo cuando todos los colores conectan Y el tablero esta lleno al 100 por ciento`() {
         // Tablero 2x2 simple y realmente solucionable: RED ocupa la fila de
         // arriba, BLUE la de abajo - sin pisarse entre colores.
         val b = Board(
