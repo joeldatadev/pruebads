@@ -50,9 +50,10 @@ class GenerateChallengeLevelUseCase {
                 val segments = splitIntoSegments(path, numColors, random)
                 val nodes = segments.mapIndexed { i, segment ->
                     val color = PuzzleColor.entries[i % PuzzleColor.entries.size]
+                    val pairId = i + 1 // único por segmento; ambos extremos lo comparten
                     listOf(
-                        Node(segment.first(), color),
-                        Node(segment.last(), color)
+                        Node(segment.first(), color, pairId),
+                        Node(segment.last(), color, pairId)
                     )
                 }.flatten()
 

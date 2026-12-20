@@ -46,6 +46,7 @@ class GenerateSwitchLevelUseCase {
             
             segments.forEachIndexed { i, segment ->
                 val baseColor = PuzzleColor.entries[i % PuzzleColor.entries.size]
+                val pairId = i + 1 // único por segmento; ambos extremos lo comparten
                 
                 if (segment in segmentsToSwitch) {
                     // Elegimos una celda interna para el interruptor
@@ -57,11 +58,11 @@ class GenerateSwitchLevelUseCase {
                     cellTypes[switchCell] = CellType.Switch(targetColor)
                     
                     // Los nodos del segmento siguen siendo del baseColor
-                    finalNodes.add(Node(segment.first(), baseColor))
-                    finalNodes.add(Node(segment.last(), baseColor))
+                    finalNodes.add(Node(segment.first(), baseColor, pairId))
+                    finalNodes.add(Node(segment.last(), baseColor, pairId))
                 } else {
-                    finalNodes.add(Node(segment.first(), baseColor))
-                    finalNodes.add(Node(segment.last(), baseColor))
+                    finalNodes.add(Node(segment.first(), baseColor, pairId))
+                    finalNodes.add(Node(segment.last(), baseColor, pairId))
                 }
             }
 
