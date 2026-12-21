@@ -1,4 +1,4 @@
-﻿package com.hoshiraflow.domain.usecase
+package com.hoshiraflow.domain.usecase
 
 import com.hoshiraflow.domain.model.Board
 import com.hoshiraflow.domain.model.Cell
@@ -9,7 +9,7 @@ import com.hoshiraflow.domain.model.SolveResult
 
 class GetHintUseCase(
     private val solveBoardUseCase: SolveBoardUseCase = SolveBoardUseCase(),
-    private val nodeBudget: Int = 25_000,
+    private val nodeBudget: Int = DEFAULT_NODE_BUDGET,
     private val stepCount: Int = 3
 ) {
 
@@ -92,5 +92,10 @@ class GetHintUseCase(
                 if (color !in this) add(color)
             }
         }
+    }
+
+    companion object {
+        /** Presupuesto de nodos por defecto del solver (lo usa también el gate de rendimiento). */
+        const val DEFAULT_NODE_BUDGET = 25_000
     }
 }
