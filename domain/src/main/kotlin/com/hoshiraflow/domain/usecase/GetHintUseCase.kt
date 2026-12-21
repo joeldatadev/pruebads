@@ -4,6 +4,7 @@ import com.hoshiraflow.domain.model.Board
 import com.hoshiraflow.domain.model.Cell
 import com.hoshiraflow.domain.model.Hint
 import com.hoshiraflow.domain.model.HintKind
+import com.hoshiraflow.domain.model.HintResult
 import com.hoshiraflow.domain.model.PuzzleColor
 import com.hoshiraflow.domain.model.SolveResult
 
@@ -13,36 +14,45 @@ class GetHintUseCase(
     private val stepCount: Int = 3
 ) {
 
-    operator fun invoke(board: Board, preferred: PuzzleColor?): Hint? {
+    /** Compatibilidad: solo la pista, o null si no hay (sin distinguir el motivo; ver [resolve]). */
+    operator fun invoke(board: Board, preferred: PuzzleColor?): Hint? =
+        (resolve(board, preferred) as? HintResult.Found)?.hint
+
+    /**
+     * Pista con el motivo cuando no la hay.
+     *
+     * Regla clave: REDO_COLOR solo se sugiere si el tablero actual está PROBADO sin solución
+     * ([SolveResult.NoSolution]). Si el solver solo agotó el presupuesto, no se sabe si el trazo
+     * bloquea, así que no se le dice al jugador que rehaga nada.
+     */
+    fun resolve(board: Board, preferred: PuzzleColor?): HintResult {
         val baseFixed = board.paths.filterValues { it.isNotEmpty() }
 
         when (val direct = solveBoardUseCase(board, baseFixed, nodeBudget)) {
             is SolveResult.Solved -> {
-                val targetColor = pickColorForNextSteps(board, direct.paths, preferred) ?: return null
+                val targetColor = pickColorForNextSteps(board, direct.paths, preferred)
+                    ?: return HintResult.NothingToHint
                 val currentPath = board.paths[targetColor].orEmpty()
                 val solvedPath = direct.paths[targetColor].orEmpty()
                 val nextCells = extractNextSteps(currentPath, solvedPath, stepCount)
-                if (nextCells.isEmpty()) return null
-                return Hint(
-                    color = targetColor,
-                    cells = nextCells,
-                    kind = HintKind.NEXT_STEPS
-                )
+                if (nextCells.isEmpty()) return HintResult.NothingToHint
+                return HintResult.Found(Hint(targetColor, nextCells, HintKind.NEXT_STEPS))
             }
-            SolveResult.BudgetExceeded,
+            SolveResult.BudgetExceeded -> return HintResult.BudgetExceeded
             SolveResult.NoSolution -> {
-                val candidates = buildRedoCandidates(board, preferred)
-                for (color in candidates) {
+                var inconclusive = false
+                for (color in buildRedoCandidates(board, preferred)) {
                     val relaxed = baseFixed.filterKeys { it != color }
-                    if (solveBoardUseCase(board, relaxed, nodeBudget) is SolveResult.Solved) {
-                        return Hint(
-                            color = color,
-                            cells = board.paths[color].orEmpty(),
-                            kind = HintKind.REDO_COLOR
+                    when (solveBoardUseCase(board, relaxed, nodeBudget)) {
+                        is SolveResult.Solved -> return HintResult.Found(
+                            Hint(color, board.paths[color].orEmpty(), HintKind.REDO_COLOR)
                         )
+                        SolveResult.BudgetExceeded -> inconclusive = true
+                        SolveResult.NoSolution -> Unit
                     }
                 }
-                return null
+                // Si algún candidato quedó sin decidir no se puede afirmar "sin solución".
+                return if (inconclusive) HintResult.BudgetExceeded else HintResult.NoSolution
             }
         }
     }

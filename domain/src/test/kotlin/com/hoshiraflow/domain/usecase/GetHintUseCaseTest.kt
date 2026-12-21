@@ -1,9 +1,13 @@
 package com.hoshiraflow.domain.usecase
 
+import com.hoshiraflow.domain.model.Board
 import com.hoshiraflow.domain.model.Cell
 import com.hoshiraflow.domain.model.Hint
 import com.hoshiraflow.domain.model.HintKind
+import com.hoshiraflow.domain.model.HintResult
+import com.hoshiraflow.domain.model.Node
 import com.hoshiraflow.domain.model.PuzzleColor
+import com.hoshiraflow.domain.model.SolveResult
 import com.hoshiraflow.domain.usecase.SolveBoardUseCaseTest.Companion.BLUE_A
 import com.hoshiraflow.domain.usecase.SolveBoardUseCaseTest.Companion.GREEN_B
 import com.hoshiraflow.domain.usecase.SolveBoardUseCaseTest.Companion.level20
@@ -45,7 +49,7 @@ class GetHintUseCaseTest {
             current = current.withPath(h.color, (result as ValidateMoveUseCase.Result.Extend).newPath)
         }
         val after = solve(current, current.paths.filterValues { it.isNotEmpty() }, GetHintUseCase.DEFAULT_NODE_BUDGET)
-        assertTrue("tras aplicar la pista ya no hay solucion: $after", after is com.hoshiraflow.domain.model.SolveResult.Solved)
+        assertTrue("tras aplicar la pista ya no hay solucion: $after", after is SolveResult.Solved)
     }
 
     @Test
@@ -95,10 +99,96 @@ class GetHintUseCaseTest {
         val tiny = GetHintUseCase(nodeBudget = 1)
         assertNull(tiny(level20(), PuzzleColor.BLUE))
         assertNull(tiny(blockedBoard, PuzzleColor.BLUE))
+        // El motivo es presupuesto agotado, no "sin solucion".
+        assertEquals(HintResult.BudgetExceeded, tiny.resolve(level20(), PuzzleColor.BLUE))
     }
 
     @Test
     fun `presupuesto 0 tampoco produce pista`() {
         assertNull(GetHintUseCase(nodeBudget = 0)(level20(), null))
+        assertEquals(HintResult.BudgetExceeded, GetHintUseCase(nodeBudget = 0).resolve(level20(), null))
+    }
+
+    // ---------- resolve: distincion BudgetExceeded vs NoSolution ----------
+
+    private val solvedPaths = mapOf(
+        PuzzleColor.RED to listOf(Cell(3, 1), Cell(3, 2), Cell(4, 2), Cell(4, 3), Cell(4, 4), Cell(3, 4), Cell(3, 3)),
+        PuzzleColor.BLUE to listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1), Cell(0, 1), Cell(0, 2), Cell(1, 2)),
+        PuzzleColor.GREEN to listOf(Cell(2, 2), Cell(2, 1), Cell(2, 0), Cell(3, 0), Cell(4, 0), Cell(4, 1)),
+        PuzzleColor.YELLOW to listOf(Cell(1, 3), Cell(0, 3), Cell(0, 4), Cell(1, 4), Cell(2, 4), Cell(2, 3))
+    )
+
+    @Test
+    fun `resolve devuelve Found con NEXT_STEPS y con REDO_COLOR`() {
+        val next = hint.resolve(level20(mapOf(PuzzleColor.BLUE to BLUE_A)), PuzzleColor.BLUE)
+        assertTrue(next is HintResult.Found && next.hint.kind == HintKind.NEXT_STEPS)
+
+        val redo = hint.resolve(blockedBoard, PuzzleColor.GREEN)
+        assertTrue(redo is HintResult.Found && redo.hint.kind == HintKind.REDO_COLOR)
+    }
+
+    @Test
+    fun `tablero ya resuelto no tiene nada que sugerir`() {
+        val board = level20(solvedPaths)
+        assertEquals(HintResult.NothingToHint, hint.resolve(board, null))
+        assertNull(hint(board, null))
+    }
+
+    @Test
+    fun `NoSolution probado cuando ni rehaciendo un color se desbloquea`() {
+        // 3x3 con un solo color (0,0)-(0,1): por paridad no hay forma de rellenarlo.
+        val impossible = Board(
+            rows = 3, cols = 3,
+            nodes = listOf(Node(Cell(0, 0), PuzzleColor.RED, 1), Node(Cell(0, 1), PuzzleColor.RED, 1))
+        )
+        assertEquals(HintResult.NoSolution, hint.resolve(impossible, null))
+        // Con un trazo en curso se prueba rehacerlo y tampoco ayuda.
+        val withPath = impossible.withPath(PuzzleColor.RED, listOf(Cell(0, 0)))
+        assertEquals(HintResult.NoSolution, hint.resolve(withPath, PuzzleColor.RED))
+    }
+
+    /** Solver de mentira: devuelve resultados en orden y cuenta las llamadas. */
+    private class ScriptedSolver(private val script: List<SolveResult>) : SolveBoardUseCase() {
+        var calls = 0
+            private set
+
+        override fun invoke(board: Board, fixed: Map<PuzzleColor, List<Cell>>, nodeBudget: Int): SolveResult =
+            script[calls++]
+    }
+
+    private fun solvedResult(): SolveResult = SolveResult.Solved(solvedPaths)
+
+    @Test
+    fun `si el solver agota presupuesto NO se sugiere REDO_COLOR aunque quitar un color si resolveria`() {
+        // 1.a llamada (tablero tal cual): presupuesto agotado. Las siguientes (que no deberian
+        // ocurrir) "resolverian": con la logica anterior habrian producido un REDO_COLOR engañoso.
+        val solver = ScriptedSolver(listOf(SolveResult.BudgetExceeded, solvedResult(), solvedResult()))
+        val result = GetHintUseCase(solver).resolve(blockedBoard, PuzzleColor.BLUE)
+        assertEquals(HintResult.BudgetExceeded, result)
+        assertEquals("no debe probar candidatos a REDO", 1, solver.calls)
+    }
+
+    @Test
+    fun `NoSolution probado y un candidato resuelve da REDO_COLOR aunque otro quedara inconcluso`() {
+        // directo: NoSolution; rehacer BLUE (preferido): presupuesto; rehacer GREEN: resuelve.
+        val solver = ScriptedSolver(listOf(SolveResult.NoSolution, SolveResult.BudgetExceeded, solvedResult()))
+        val result = GetHintUseCase(solver).resolve(blockedBoard, PuzzleColor.BLUE)
+        assertEquals(HintResult.Found(Hint(PuzzleColor.GREEN, GREEN_B, HintKind.REDO_COLOR)), result)
+        assertEquals(3, solver.calls)
+    }
+
+    @Test
+    fun `NoSolution directo con un candidato inconcluso no se afirma como NoSolution`() {
+        val solver = ScriptedSolver(
+            listOf(SolveResult.NoSolution, SolveResult.NoSolution, SolveResult.BudgetExceeded)
+        )
+        assertEquals(HintResult.BudgetExceeded, GetHintUseCase(solver).resolve(blockedBoard, PuzzleColor.BLUE))
+    }
+
+    @Test
+    fun `NoSolution solo cuando todos los candidatos estan probados sin solucion`() {
+        val solver = ScriptedSolver(listOf(SolveResult.NoSolution, SolveResult.NoSolution, SolveResult.NoSolution))
+        assertEquals(HintResult.NoSolution, GetHintUseCase(solver).resolve(blockedBoard, PuzzleColor.BLUE))
+        assertEquals(3, solver.calls)
     }
 }

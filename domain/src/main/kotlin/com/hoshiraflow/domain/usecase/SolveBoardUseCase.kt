@@ -23,9 +23,9 @@ import kotlin.math.abs
  * [nodeBudget] cuenta celdas colocadas; al agotarse devuelve [SolveResult.BudgetExceeded]
  * (que NO significa "sin solución").
  */
-class SolveBoardUseCase {
+open class SolveBoardUseCase {
 
-    operator fun invoke(
+    open operator fun invoke(
         board: Board,
         fixed: Map<PuzzleColor, List<Cell>>,
         nodeBudget: Int
