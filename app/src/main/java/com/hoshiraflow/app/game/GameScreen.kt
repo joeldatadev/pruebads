@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hoshiraflow.domain.model.Board
@@ -312,8 +313,7 @@ fun GameScreen(
                                     "⏱ $timeLabel",
                                     color = if (urgent) Color(0xFFEF4444) else Color.White,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 18.sp
-                                )
+                                    fontSize = 18.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Box(
                                     modifier = Modifier
@@ -325,8 +325,7 @@ fun GameScreen(
                                         "★ ${uiState.timedScore}",
                                         color = Color(0xFFF59E0B),
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
+                                        fontSize = 14.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                                 }
                                 if (uiState.timedMultiplier > 1) {
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -340,8 +339,7 @@ fun GameScreen(
                                             "🔥 ×${uiState.timedMultiplier}",
                                             color = Color(0xFFFCA5A5),
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 14.sp
-                                        )
+                                            fontSize = 14.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                                     }
                                 }
                             }
@@ -363,15 +361,14 @@ fun GameScreen(
                                         progressText,
                                         color = Color(0xFF10B981),
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
+                                        fontSize = 14.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                                 }
                             }
                         }
 
                         IconButton(
                             onClick = {
-                                hapticController.onInvalidMove()
+                                // Reset intencional: evitar feedback de error
                                 viewModel.restartLevel()
                                 onLevelRestarted()
                             },
