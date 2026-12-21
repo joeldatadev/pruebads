@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -30,7 +32,8 @@ fun LevelCompleteOverlay(
     elapsedMs: Long?,
     isPerfect: Boolean = false,
     onNextLevel: () -> Unit,
-    onBackToLevelSelect: () -> Unit
+    onBackToLevelSelect: () -> Unit,
+    onRetry: (() -> Unit)? = null
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -112,11 +115,7 @@ fun LevelCompleteOverlay(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        Text(
-                            text = "Tiempo: ${formatElapsed(elapsedMs)}",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 16.sp
-                        )
+                        Text(text = "Tiempo: ${formatElapsed(elapsedMs)}", color = Color(0xFF94A3B8), fontSize = 16.sp, style = TextStyle(fontFeatureSettings = "tnum"))
 
                         Spacer(modifier = Modifier.height(32.dp))
 
@@ -139,6 +138,21 @@ fun LevelCompleteOverlay(
                                     Text("Siguiente", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = Color.White)
+                                }
+                            }
+                        }
+                        if (onRetry != null) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = onRetry,
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f))
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color(0xFF7DD3FC))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Reintentar nivel", color = Color.White, fontSize = 16.sp)
                                 }
                             }
                         }

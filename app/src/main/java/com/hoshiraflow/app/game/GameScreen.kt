@@ -429,7 +429,8 @@ fun GameScreen(
                             elapsedMs = uiState.elapsedMs,
                             isPerfect = uiState.isPerfectBoard,
                             onNextLevel = onNextLevel,
-                            onBackToLevelSelect = onBackToLevelSelect
+                            onBackToLevelSelect = onBackToLevelSelect,
+                            onRetry = if (!uiState.isPerfectBoard) { { viewModel.restartLevel(); onLevelRestarted() } } else null
                         )
 
                         PauseMenuOverlay(
