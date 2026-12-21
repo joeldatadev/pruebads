@@ -310,9 +310,6 @@ class GameViewModel(
         playSource = PlaySource.Generated
         timedJob?.cancel()
         timedType = null
-        isMasterMode = true
-        perfectTracker.reset()
-        proximityTracker.resetAll()
         viewModelScope.launch {
             _uiState.value = GameUiState(isLoading = true)
             generateOffMain {
