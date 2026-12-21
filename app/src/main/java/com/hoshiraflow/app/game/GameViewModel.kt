@@ -1,4 +1,4 @@
-package com.hoshiraflow.app.game
+﻿package com.hoshiraflow.app.game
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -33,7 +33,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import com.hoshiraflow.domain.model.Hint
 import com.hoshiraflow.domain.model.PerfectBoardTracker
+import com.hoshiraflow.domain.usecase.GetHintUseCase
 import com.hoshiraflow.domain.model.TimedStreak
 import com.hoshiraflow.domain.util.PairProximityRule
 import com.hoshiraflow.domain.util.PairProximityTracker
@@ -86,6 +88,89 @@ class GameViewModel(
         proximityTracker.resetAll()
     }
     private val perfectTracker = PerfectBoardTracker()
+    private val getHintUseCase: GetHintUseCase = GetHintUseCase()
+    private var hintJob: Job? = null
+    private var lastHintBoard: Board? = null
+
+    private fun clearHint(keepWarning: Boolean = false) {
+        hintJob?.cancel()
+        hintJob = null
+        lastHintBoard = null
+        _uiState.update { state ->
+            state.copy(
+                hint = null,
+                hintStatus = HintStatus.IDLE,
+                isHintPinned = false,
+                showMasterHintWarning = if (keepWarning) state.showMasterHintWarning else false
+            )
+        }
+    }
+
+    fun dismissMasterHintWarning() {
+        _uiState.update { it.copy(showMasterHintWarning = false) }
+    }
+
+    fun toggleHintPin() {
+        _uiState.update { state ->
+            if (state.hint == null) state else state.copy(isHintPinned = !state.isHintPinned)
+        }
+    }
+
+    fun requestHint(confirmedMasterWarning: Boolean = false) {
+        val currentState = _uiState.value
+        val board = currentState.board ?: return
+        if (timedType != null || currentState.isLoading || currentState.isLevelComplete || currentState.timedFinished) {
+            return
+        }
+        if (isMasterMode && perfectTracker.hintsUsed == 0 && !confirmedMasterWarning) {
+            _uiState.update { it.copy(showMasterHintWarning = true) }
+            return
+        }
+        if (lastHintBoard == board && currentState.hint != null) {
+            _uiState.update { it.copy(hintStatus = HintStatus.IDLE, showMasterHintWarning = false) }
+            return
+        }
+
+        hintJob?.cancel()
+        _uiState.update {
+            it.copy(
+                hintStatus = HintStatus.SOLVING,
+                isHintPinned = false,
+                showMasterHintWarning = false
+            )
+        }
+
+        val preferredColor = currentState.activeColor
+        hintJob = viewModelScope.launch {
+            val result: Hint? = withContext(Dispatchers.Default) {
+                getHintUseCase(board = board, preferred = preferredColor)
+            }
+            if (!isActive) return@launch
+            if (_uiState.value.board != board) {
+                clearHint()
+                return@launch
+            }
+            if (result != null) {
+                perfectTracker.onHint()
+                lastHintBoard = board
+                _uiState.update {
+                    it.copy(
+                        hint = result,
+                        hintStatus = HintStatus.IDLE,
+                        isPerfectBoard = false
+                    )
+                }
+            } else {
+                lastHintBoard = null
+                _uiState.update {
+                    it.copy(
+                        hint = null,
+                        hintStatus = HintStatus.UNAVAILABLE
+                    )
+                }
+            }
+        }
+    }
     private val proximityTracker = PairProximityTracker()
 
     private fun publishStreak() {
@@ -139,6 +224,7 @@ class GameViewModel(
     }
 
     fun loadLevel(levelId: Int) {
+        clearHint()
         resetStageTrackers(master = false)
         playSource = PlaySource.Campaign(levelId)
         timedJob?.cancel()
@@ -472,6 +558,7 @@ class GameViewModel(
 
     /** Llamado desde checkProgress en vez del flujo normal cuando estamos en modo cronometrado. */
     private fun advanceTimedMode() {
+        clearHint()
         val type = timedType ?: return
         val state = _uiState.value
         val colors = state.board?.nodes?.map { it.color }?.distinct()?.size ?: 0
@@ -720,6 +807,7 @@ class GameViewModel(
         timedJob?.cancel()
     }
 }
+
 
 
 

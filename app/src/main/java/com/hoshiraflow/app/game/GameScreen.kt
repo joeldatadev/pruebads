@@ -1,4 +1,4 @@
-package com.hoshiraflow.app.game
+﻿package com.hoshiraflow.app.game
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -380,49 +380,73 @@ fun GameScreen(
                         }
                     }
 
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        BoardLayers(
-                            board = board,
-                            boardKey = "$levelId-$infiniteSeed-$dailyEpochDay",
-                            connectedColors = uiState.connectedColors,
-                            activeColor = uiState.activeColor,
-                            nodeScales = nodeScales,
-                            particles = particles.values.toList(),
-                            rippleProvider = { rippleProgress.value },
-                            colorClearAlpha = timedClearAlpha,
-                            onNodeTouched = { color, cell ->
-                                hapticController.onNodeTouch()
-                                scope.launch { animatePulse(nodeScales, cell) }
-                                viewModel.onNodeTouched(color, cell)
-                            },
-                            onDrag = { cells ->
-                                val color = viewModel.uiState.value.activeColor
-                                val beforeBoard = viewModel.uiState.value.board
-                                val beforeLen = color?.let { beforeBoard?.paths?.get(it)?.size } ?: 0
-
-                                viewModel.onDragBatch(cells)
-
-                                val afterBoard = viewModel.uiState.value.board
-                                val afterLen = color?.let { afterBoard?.paths?.get(it)?.size } ?: 0
-
-                                if (afterLen > beforeLen && color != null) {
-                                    hapticController.onCellAdded(afterLen)
-                                }
-                            },
-                            onDragEnd = viewModel::onDragEnd,
-                            onClearColor = { color -> viewModel.clearColorPath(color) }
-                        )
-
-                        if (timedModeType != null) {
-                            TimedResultsOverlay(
-                                visible = uiState.timedFinished,
-                                score = uiState.timedScore,
-                                bestScore = maxOf(uiState.timedScore, uiState.timedBestScore),
-                                levelsSolved = uiState.timedLevelsSolved,
-                                isNewBest = uiState.timedScore > uiState.timedBestScore,
-                                onBackToLevelSelect = onBackToLevelSelect
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BoardLayers(
+                                board = board,
+                                boardKey = "$levelId-$infiniteSeed-$dailyEpochDay",
+                                connectedColors = uiState.connectedColors,
+                                activeColor = uiState.activeColor,
+                                nodeScales = nodeScales,
+                                particles = particles.values.toList(),
+                                rippleProvider = { rippleProgress.value },
+                                colorClearAlpha = timedClearAlpha,
+                                onNodeTouched = { color, cell ->
+                                    hapticController.onNodeTouch()
+                                    scope.launch { animatePulse(nodeScales, cell) }
+                                    viewModel.onNodeTouched(color, cell)
+                                },
+                                onDrag = { cells ->
+                                    val color = viewModel.uiState.value.activeColor
+                                    val beforeBoard = viewModel.uiState.value.board
+                                    val beforeLen = color?.let { beforeBoard?.paths?.get(it)?.size } ?: 0
+    
+                                    viewModel.onDragBatch(cells)
+    
+                                    val afterBoard = viewModel.uiState.value.board
+                                    val afterLen = color?.let { afterBoard?.paths?.get(it)?.size } ?: 0
+    
+                                    if (afterLen > beforeLen && color != null) {
+                                        hapticController.onCellAdded(afterLen)
+                                    }
+                                },
+                                onDragEnd = viewModel::onDragEnd,
+                                onClearColor = { color -> viewModel.clearColorPath(color) }
+                            )
+                            if (timedModeType == null && !uiState.isLevelComplete && !uiState.timedFinished) {
+                                HintOverlay(
+                                    board = board,
+                                    hint = uiState.hint,
+                                    isPinned = uiState.isHintPinned,
+                                    onTogglePin = { viewModel.toggleHintPin() }
+                                )
+                            }
+    
+                            if (timedModeType != null) {
+                                TimedResultsOverlay(
+                                    visible = uiState.timedFinished,
+                                    score = uiState.timedScore,
+                                    bestScore = maxOf(uiState.timedScore, uiState.timedBestScore),
+                                    levelsSolved = uiState.timedLevelsSolved,
+                                    isNewBest = uiState.timedScore > uiState.timedBestScore,
+                                    onBackToLevelSelect = onBackToLevelSelect
                             )
                         }
+                        if (timedModeType == null && !uiState.isLevelComplete && !uiState.timedFinished) {
+                            HintButton(
+                                status = uiState.hintStatus,
+                                onClick = { viewModel.requestHint() },
+                                enabled = !uiState.isLoading && !isPaused,
+                                modifier = Modifier.padding(bottom = 12.dp)
+                            )
+                        }
+                    }
 
                         LevelCompleteOverlay(
                             visible = showCompleteOverlay && uiState.isLevelComplete && timedModeType == null,
@@ -432,6 +456,24 @@ fun GameScreen(
                             onBackToLevelSelect = onBackToLevelSelect,
                             onRetry = if (!uiState.isPerfectBoard) { { viewModel.restartLevel(); onLevelRestarted() } } else null
                         )
+
+                        if (uiState.showMasterHintWarning) {
+                            AlertDialog(
+                                onDismissRequest = { viewModel.dismissMasterHintWarning() },
+                                title = { Text("Usar pista en modo Maestro") },
+                                text = { Text("Pedir una pista invalidará el sello de Tablero perfecto en este nivel, incluso si reinicias después.") },
+                                confirmButton = {
+                                    TextButton(onClick = { viewModel.requestHint(confirmedMasterWarning = true) }) {
+                                        Text("Usar pista")
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { viewModel.dismissMasterHintWarning() }) {
+                                        Text("Cancelar")
+                                    }
+                                }
+                            )
+                        }
 
                         PauseMenuOverlay(
                             visible = isPaused,
@@ -625,3 +667,4 @@ private fun Context.findActivity(): Activity? {
     }
     return null
 }
+
