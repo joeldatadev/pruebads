@@ -186,8 +186,6 @@ fun GameScreen(
     }
 
     LaunchedEffect(levelId, infiniteSeed, dailyEpochDay, masterSeed, isCubeCampaign, isEmptyCube, surfaceShapeIndex, infiniteSurfaceSeed, timedModeType, timedSeed) {
-        echoRippleJob?.cancel()
-        echoRippleJob = null
         val selectedShape: com.hoshiraflow.domain.model.BoardShape? = when {
             infiniteSeed != null -> infiniteShape
             masterSeed != null -> masterShape
@@ -215,8 +213,6 @@ fun GameScreen(
 
     DisposableEffect(viewModel) {
         onDispose {
-            echoRippleJob?.cancel()
-            echoRippleJob = null
         }
     }
 

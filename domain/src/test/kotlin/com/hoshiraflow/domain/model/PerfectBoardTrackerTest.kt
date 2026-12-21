@@ -8,14 +8,14 @@ import org.junit.Test
 class PerfectBoardTrackerTest {
 
     @Test
-    fun sin errores es perfecto() {
+    fun sinErroresEsPerfecto() {
         val t = PerfectBoardTracker()
         assertTrue(t.isPerfect)
         assertEquals(0, t.assists)
     }
 
     @Test
-    fun jugada invalida, rehacer, reiniciar o asistencia anulan el perfecto() {
+    fun jugadaInvalidaRehacerReiniciarOAsistenciaAnulanPerfecto() {
         val actions = listOf<(PerfectBoardTracker) -> Unit>(
             { it.onInvalidMove() },
             { it.onRewrite() },
@@ -30,7 +30,7 @@ class PerfectBoardTrackerTest {
     }
 
     @Test
-    fun onAssist incrementa contador y reset lo restaura() {
+    fun onAssistIncrementaContadorYResetLoRestaura() {
         val t = PerfectBoardTracker()
         t.onAssist()
         assertEquals(1, t.assists)
@@ -42,9 +42,11 @@ class PerfectBoardTrackerTest {
     }
 
     @Test
-    fun eset limpia los contadores() {
+    fun resetLimpiaLosContadores() {
         val t = PerfectBoardTracker()
-        t.onInvalidMove(); t.onRestart(); t.onAssist()
+        t.onInvalidMove()
+        t.onRestart()
+        t.onAssist()
         t.reset()
         assertTrue(t.isPerfect)
     }
