@@ -78,6 +78,7 @@ import com.hoshiraflow.domain.repository.GameSettings
 import com.hoshiraflow.domain.repository.LevelRepository
 import com.hoshiraflow.domain.repository.ProgressRepository
 import com.hoshiraflow.domain.repository.SettingsRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -185,6 +186,8 @@ fun GameScreen(
     }
 
     LaunchedEffect(levelId, infiniteSeed, dailyEpochDay, masterSeed, isCubeCampaign, isEmptyCube, surfaceShapeIndex, infiniteSurfaceSeed, timedModeType, timedSeed) {
+        echoRippleJob?.cancel()
+        echoRippleJob = null
         val selectedShape: com.hoshiraflow.domain.model.BoardShape? = when {
             infiniteSeed != null -> infiniteShape
             masterSeed != null -> masterShape
@@ -206,7 +209,17 @@ fun GameScreen(
     val particles = remember { mutableStateMapOf<String, ParticleBurst>() }
     val nodeScales = remember { mutableStateMapOf<Cell, Animatable<Float, AnimationVector1D>>() }
     val rippleProgress = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
+    val echoRippleProgress = remember { Animatable(0f) }
+    var echoRippleJob by remember { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(viewModel) {
+        onDispose {
+            echoRippleJob?.cancel()
+            echoRippleJob = null
+        }
+    }
+
 
     // Modo cronometrado: cada color, al desvanecerse (ver PathRenderer/NodeRenderer), "explota"
     // y deja de pintarse — se reinicia por completo en cada nivel nuevo (timedLevelsSolved
@@ -253,11 +266,12 @@ fun GameScreen(
                 }
                 GameEvent.PerfectBoard -> {
                     hapticController.onPerfectBoard()
-                    // Segunda onda: un "eco" del ripple de nivel completado.
-                    scope.launch {
+                    // Segunda onda aislada: Job cancelable y Animatable propio para no truncar el ripple principal.
+                    echoRippleJob?.cancel()
+                    echoRippleJob = scope.launch {
                         delay(380)
-                        rippleProgress.snapTo(0f)
-                        rippleProgress.animateTo(1f, tween(900, easing = LinearEasing))
+                        echoRippleProgress.snapTo(0f)
+                        echoRippleProgress.animateTo(1f, tween(900, easing = LinearEasing))
                     }
                 }
             }

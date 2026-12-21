@@ -80,6 +80,10 @@ class GameViewModel(
     private var streak = TimedStreak()
     private var levelDirty = false
     private var isMasterMode = false
+    fun recordAssist() {
+        perfectTracker.onAssist()
+    }
+
     private fun resetStageTrackers(master: Boolean = false) {
         isMasterMode = master
         perfectTracker.reset()
