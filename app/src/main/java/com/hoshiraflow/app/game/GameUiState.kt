@@ -1,13 +1,15 @@
-package com.hoshiraflow.app.game
+﻿package com.hoshiraflow.app.game
 
-/**
- * Ruta destino: app/src/main/java/com/zenflow/app/game/GameUiState.kt (REEMPLAZA el archivo anterior)
- * Cambio: se agregó elapsedMs para mostrar el tiempo en la pantalla de celebración, y los
- * campos timed* para los modos cronometrados (Resistencia / Sprint 60).
- */
 import androidx.compose.runtime.Immutable
 import com.hoshiraflow.domain.model.Board
+import com.hoshiraflow.domain.model.Hint
 import com.hoshiraflow.domain.model.PuzzleColor
+
+enum class HintStatus {
+    IDLE,
+    SOLVING,
+    UNAVAILABLE
+}
 
 @Immutable
 data class GameUiState(
@@ -30,5 +32,10 @@ data class GameUiState(
     val timedStreak: Int = 0,
     val timedMultiplier: Int = 1,
     // Maestro: el nivel recién resuelto fue un "tablero perfecto".
-    val isPerfectBoard: Boolean = false
+    val isPerfectBoard: Boolean = false,
+    // Pistas por nivel
+    val hint: Hint? = null,
+    val hintStatus: HintStatus = HintStatus.IDLE,
+    val isHintPinned: Boolean = false,
+    val showMasterHintWarning: Boolean = false
 )
