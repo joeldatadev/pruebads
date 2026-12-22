@@ -37,5 +37,7 @@ data class GameUiState(
     val hint: Hint? = null,
     val hintStatus: HintStatus = HintStatus.IDLE,
     val isHintPinned: Boolean = false,
-    val showMasterHintWarning: Boolean = false
+    val showMasterHintWarning: Boolean = false,
+    // Colores conectados que el jugador ha decidido proteger de las pistas.
+    val hintLockedColors: Set<PuzzleColor> = emptySet()
 )
