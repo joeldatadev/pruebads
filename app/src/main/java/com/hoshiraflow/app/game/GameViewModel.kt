@@ -670,6 +670,7 @@ class GameViewModel(
             else -> board
         }
 
+        if (newBoard != board) clearHint()
         _uiState.value = _uiState.value.copy(
             board = newBoard,
             activeColor = color
@@ -686,6 +687,7 @@ class GameViewModel(
     fun onDragBatch(cells: List<Cell>) {
         if (inputBlocked()) return
         var board = _uiState.value.board ?: return
+        val originalBoard = board
         val color = _uiState.value.activeColor ?: return
         if (_uiState.value.isLevelComplete) return
         if (color in _uiState.value.connectedColors) return
@@ -705,6 +707,7 @@ class GameViewModel(
             if (color in _uiState.value.connectedColors) break
         }
 
+        if (board != originalBoard) clearHint()
         _uiState.update { it.copy(board = board) }
         emitProximity(board, color)
     }
@@ -721,6 +724,7 @@ class GameViewModel(
         proximityTracker.reset(color)
 
         val newBoard = board.clearPath(color)
+        if (newBoard != board) clearHint()
         _uiState.update {
             it.copy(board = newBoard, activeColor = if (it.activeColor == color) null else it.activeColor)
         }
@@ -730,6 +734,7 @@ class GameViewModel(
     fun restartLevel() {
         if (timedGenerating) return
         val board = _uiState.value.board ?: return
+        clearHint()
         val clearedBoard = board.copy(paths = emptyMap())
         perfectTracker.onRestart()
         breakStreak()

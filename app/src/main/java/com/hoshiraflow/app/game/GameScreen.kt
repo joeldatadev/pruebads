@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hoshiraflow.domain.model.Board
 import com.hoshiraflow.domain.model.Cell
+import com.hoshiraflow.domain.model.Hint
 import com.hoshiraflow.domain.model.CellType
 import com.hoshiraflow.domain.model.PuzzleColor
 import com.hoshiraflow.domain.util.BoardAspect
@@ -397,6 +398,8 @@ fun GameScreen(
                                 particles = particles.values.toList(),
                                 rippleProvider = { rippleProgress.value },
                                 colorClearAlpha = timedClearAlpha,
+                                hint = if (timedModeType == null && !uiState.isLevelComplete && !uiState.timedFinished) uiState.hint else null,
+                                hintPinned = uiState.isHintPinned,
                                 onNodeTouched = { color, cell ->
                                     hapticController.onNodeTouch()
                                     scope.launch { animatePulse(nodeScales, cell) }
@@ -419,15 +422,6 @@ fun GameScreen(
                                 onDragEnd = viewModel::onDragEnd,
                                 onClearColor = { color -> viewModel.clearColorPath(color) }
                             )
-                            if (timedModeType == null && !uiState.isLevelComplete && !uiState.timedFinished) {
-                                HintOverlay(
-                                    board = board,
-                                    hint = uiState.hint,
-                                    isPinned = uiState.isHintPinned,
-                                    onTogglePin = { viewModel.toggleHintPin() }
-                                )
-                            }
-    
                             if (timedModeType != null) {
                                 TimedResultsOverlay(
                                     visible = uiState.timedFinished,
@@ -438,56 +432,62 @@ fun GameScreen(
                                     onBackToLevelSelect = onBackToLevelSelect
                             )
                         }
-                        if (timedModeType == null && !uiState.isLevelComplete && !uiState.timedFinished) {
-                            HintButton(
-                                status = uiState.hintStatus,
-                                onClick = { viewModel.requestHint() },
-                                enabled = !uiState.isLoading && !isPaused,
-                                modifier = Modifier.padding(bottom = 12.dp)
-                            )
-                        }
                     }
 
-                        LevelCompleteOverlay(
-                            visible = showCompleteOverlay && uiState.isLevelComplete && timedModeType == null,
-                            elapsedMs = uiState.elapsedMs,
-                            isPerfect = uiState.isPerfectBoard,
-                            onNextLevel = onNextLevel,
-                            onBackToLevelSelect = onBackToLevelSelect,
-                            onRetry = if (!uiState.isPerfectBoard) { { viewModel.restartLevel(); onLevelRestarted() } } else null
+                    if (timedModeType == null && !uiState.isLevelComplete && !uiState.timedFinished) {
+                        HintButton(
+                            status = uiState.hintStatus,
+                            onClick = { viewModel.requestHint() },
+                            enabled = !uiState.isLoading && !isPaused,
+                            hasHint = uiState.hint != null,
+                            isPinned = uiState.isHintPinned,
+                            onTogglePin = { viewModel.toggleHintPin() },
+                            modifier = Modifier.padding(bottom = 12.dp)
                         )
-
-                        if (uiState.showMasterHintWarning) {
-                            AlertDialog(
-                                onDismissRequest = { viewModel.dismissMasterHintWarning() },
-                                title = { Text("Usar pista en modo Maestro") },
-                                text = { Text("Pedir una pista invalidará el sello de Tablero perfecto en este nivel, incluso si reinicias después.") },
-                                confirmButton = {
-                                    TextButton(onClick = { viewModel.requestHint(confirmedMasterWarning = true) }) {
-                                        Text("Usar pista")
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { viewModel.dismissMasterHintWarning() }) {
-                                        Text("Cancelar")
-                                    }
-                                }
-                            )
-                        }
-
-                        PauseMenuOverlay(
-                            visible = isPaused,
-                            onResume = { viewModel.setPaused(false) },
-                            onRestart = {
-                                viewModel.setPaused(false)
-                                viewModel.restartLevel()
-                                onLevelRestarted()
-                            },
-                            onGoToLevelSelect = { requestExit(onBackToLevelSelect) },
-                            onGoToMainMenu = { requestExit(onGoToMainMenu) }
-                        )
+                    }
                     }
                 }
+
+                // Overlays a nivel del Box raiz (hermanos del Column): ya no compiten por
+                // altura con el tablero (weight) y cubren toda la pantalla de juego.
+                LevelCompleteOverlay(
+                    visible = showCompleteOverlay && uiState.isLevelComplete && timedModeType == null,
+                    elapsedMs = uiState.elapsedMs,
+                    isPerfect = uiState.isPerfectBoard,
+                    onNextLevel = onNextLevel,
+                    onBackToLevelSelect = onBackToLevelSelect,
+                    onRetry = if (!uiState.isPerfectBoard) { { viewModel.restartLevel(); onLevelRestarted() } } else null
+                )
+
+                if (uiState.showMasterHintWarning) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.dismissMasterHintWarning() },
+                        title = { Text("Usar pista en modo Maestro") },
+                        text = { Text("Pedir una pista invalidará el sello de Tablero perfecto en este nivel, incluso si reinicias después.") },
+                        confirmButton = {
+                            TextButton(onClick = { viewModel.requestHint(confirmedMasterWarning = true) }) {
+                                Text("Usar pista")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.dismissMasterHintWarning() }) {
+                                Text("Cancelar")
+                            }
+                        }
+                    )
+                }
+
+                PauseMenuOverlay(
+                    visible = isPaused,
+                    onResume = { viewModel.setPaused(false) },
+                    onRestart = {
+                        viewModel.setPaused(false)
+                        viewModel.restartLevel()
+                        onLevelRestarted()
+                    },
+                    onGoToLevelSelect = { requestExit(onBackToLevelSelect) },
+                    onGoToMainMenu = { requestExit(onGoToMainMenu) }
+                )
             }
         }
     }
@@ -522,7 +522,9 @@ private fun BoardLayers(
     onDrag: (List<Cell>) -> Unit,
     onDragEnd: () -> Unit,
     onClearColor: (PuzzleColor) -> Unit,
-    colorClearAlpha: Map<PuzzleColor, Animatable<Float, AnimationVector1D>> = emptyMap()
+    colorClearAlpha: Map<PuzzleColor, Animatable<Float, AnimationVector1D>> = emptyMap(),
+    hint: Hint? = null,
+    hintPinned: Boolean = false
 ) {
     var dragPosition by remember { mutableStateOf<Offset?>(null) }
 
@@ -647,6 +649,8 @@ private fun BoardLayers(
                 drawRipple(geo, ripple)
             }
         }
+        // Pista: misma caja/geometria que el tablero y sin gestos (el arrastre sigue en el Canvas).
+        HintOverlay(hint = hint, isPinned = hintPinned, geometry = geometry)
     }
 }
 
