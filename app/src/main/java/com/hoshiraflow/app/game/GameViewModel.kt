@@ -33,7 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import com.hoshiraflow.domain.model.Hint
+import com.hoshiraflow.domain.model.HintResult
 import com.hoshiraflow.domain.model.PerfectBoardTracker
 import com.hoshiraflow.domain.usecase.GetHintUseCase
 import com.hoshiraflow.domain.model.TimedStreak
@@ -90,12 +90,10 @@ class GameViewModel(
     private val perfectTracker = PerfectBoardTracker()
     private val getHintUseCase: GetHintUseCase = GetHintUseCase()
     private var hintJob: Job? = null
-    private var lastHintBoard: Board? = null
 
     private fun clearHint(keepWarning: Boolean = false) {
         hintJob?.cancel()
         hintJob = null
-        lastHintBoard = null
         _uiState.update { state ->
             state.copy(
                 hint = null,
@@ -122,12 +120,9 @@ class GameViewModel(
         if (timedType != null || currentState.isLoading || currentState.isLevelComplete || currentState.timedFinished) {
             return
         }
+        if (currentState.hintStatus == HintStatus.SOLVING) return
         if (isMasterMode && perfectTracker.hintsUsed == 0 && !confirmedMasterWarning) {
             _uiState.update { it.copy(showMasterHintWarning = true) }
-            return
-        }
-        if (lastHintBoard == board && currentState.hint != null) {
-            _uiState.update { it.copy(hintStatus = HintStatus.IDLE, showMasterHintWarning = false) }
             return
         }
 
@@ -141,34 +136,62 @@ class GameViewModel(
         }
 
         val preferredColor = currentState.activeColor
+        val protectedColors = currentState.connectedColors
         hintJob = viewModelScope.launch {
-            val result: Hint? = withContext(Dispatchers.Default) {
-                getHintUseCase(board = board, preferred = preferredColor)
+            val result = withContext(Dispatchers.Default) {
+                getHintUseCase.resolve(
+                    board = board,
+                    preferred = preferredColor,
+                    protectedColors = protectedColors
+                )
             }
             if (!isActive) return@launch
+
+            // El tablero puede cambiar mientras el solver trabaja en Dispatchers.Default.
+            // Nunca aplicar una ruta calculada para una versión anterior.
             if (_uiState.value.board != board) {
-                clearHint()
+                hintJob = null
                 return@launch
             }
-            if (result != null) {
-                perfectTracker.onHint()
-                lastHintBoard = board
-                _uiState.update {
-                    it.copy(
-                        hint = result,
-                        hintStatus = HintStatus.IDLE,
-                        isPerfectBoard = false
-                    )
+
+            when (result) {
+                is HintResult.Found -> {
+                    val hint = result.hint
+                    if (hint.cells.isEmpty()) {
+                        _uiState.update { it.copy(hintStatus = HintStatus.UNAVAILABLE) }
+                        hintJob = null
+                        return@launch
+                    }
+
+                    val solvedBoard = board.withPath(hint.color, hint.cells)
+                    perfectTracker.onHint()
+                    _uiState.update {
+                        it.copy(
+                            board = solvedBoard,
+                            activeColor = null,
+                            hint = null,
+                            hintStatus = HintStatus.IDLE,
+                            isHintPinned = false,
+                            isPerfectBoard = false
+                        )
+                    }
+                    proximityTracker.reset(hint.color)
+                    checkProgress(solvedBoard, hint.color, hint.cells.lastOrNull())
                 }
-            } else {
-                lastHintBoard = null
-                _uiState.update {
-                    it.copy(
-                        hint = null,
-                        hintStatus = HintStatus.UNAVAILABLE
-                    )
+
+                HintResult.NothingToHint,
+                HintResult.NoSolution,
+                HintResult.BudgetExceeded -> {
+                    _uiState.update {
+                        it.copy(
+                            hint = null,
+                            hintStatus = HintStatus.UNAVAILABLE,
+                            isHintPinned = false
+                        )
+                    }
                 }
             }
+            hintJob = null
         }
     }
     private val proximityTracker = PairProximityTracker()
