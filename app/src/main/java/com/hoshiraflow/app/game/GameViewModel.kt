@@ -114,6 +114,22 @@ class GameViewModel(
         }
     }
 
+    /**
+     * Protege o libera un color ya conectado. Solo los colores protegidos explícitamente
+     * se excluyen de las rutas que la pista puede rehacer.
+     */
+    fun toggleHintColorLock(color: PuzzleColor) {
+        _uiState.update { state ->
+            if (color !in state.connectedColors) return@update state
+            val locked = if (color in state.hintLockedColors) {
+                state.hintLockedColors - color
+            } else {
+                state.hintLockedColors + color
+            }
+            state.copy(hintLockedColors = locked)
+        }
+    }
+
     fun requestHint(confirmedMasterWarning: Boolean = false) {
         val currentState = _uiState.value
         val board = currentState.board ?: return
@@ -136,7 +152,7 @@ class GameViewModel(
         }
 
         val preferredColor = currentState.activeColor
-        val protectedColors = currentState.connectedColors
+        val protectedColors = currentState.hintLockedColors
         hintJob = viewModelScope.launch {
             val result = withContext(Dispatchers.Default) {
                 getHintUseCase.resolve(
@@ -657,6 +673,7 @@ class GameViewModel(
 
     fun onNodeTouched(color: PuzzleColor, cell: Cell) {
         if (inputBlocked()) return
+        if (color in _uiState.value.hintLockedColors) return
         val board = _uiState.value.board ?: return
         if (_uiState.value.isLevelComplete) return
 
@@ -712,6 +729,7 @@ class GameViewModel(
         var board = _uiState.value.board ?: return
         val originalBoard = board
         val color = _uiState.value.activeColor ?: return
+        if (color in _uiState.value.hintLockedColors) return
         if (_uiState.value.isLevelComplete) return
         if (color in _uiState.value.connectedColors) return
 
@@ -741,6 +759,7 @@ class GameViewModel(
 
     fun clearColorPath(color: PuzzleColor) {
         if (inputBlocked()) return
+        if (color in _uiState.value.hintLockedColors) return
         val board = _uiState.value.board ?: return
 
         if ((board.paths[color]?.size ?: 0) > 1) registerRewrite()
@@ -767,6 +786,7 @@ class GameViewModel(
             it.copy(
                 board = clearedBoard,
                 connectedColors = emptySet(),
+                hintLockedColors = emptySet(),
                 activeColor = null,
                 isLevelComplete = false,
                 isPerfectBoard = false,
