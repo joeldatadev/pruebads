@@ -20,35 +20,34 @@ import org.junit.Test
 class GetHintUseCaseTest {
 
     private val hint = GetHintUseCase()
-    private val validate = ValidateMoveUseCase()
     private val solve = SolveBoardUseCase()
 
     // ---------- NEXT_STEPS ----------
 
     @Test
-    fun `NEXT_STEPS devuelve las 3 celdas siguientes del color preferido`() {
-        // BLUE [(0,0),(1,0)] solo cabe en la solucion A: BLUE = (0,0),(1,0),(1,1),(0,1),(0,2),(1,2).
+    fun `NEXT_STEPS devuelve la ruta completa del color preferido`() {
+        // BLUE [(0,0),(1,0)] solo cabe en la solucion A.
         val board = level20(mapOf(PuzzleColor.BLUE to BLUE_A))
         val h = hint(board, preferred = PuzzleColor.BLUE)
         assertEquals(
-            Hint(PuzzleColor.BLUE, listOf(Cell(1, 1), Cell(0, 1), Cell(0, 2)), HintKind.NEXT_STEPS),
+            Hint(
+                PuzzleColor.BLUE,
+                listOf(Cell(0, 0), Cell(1, 0), Cell(1, 1), Cell(0, 1), Cell(0, 2), Cell(1, 2)),
+                HintKind.NEXT_STEPS
+            ),
             h
         )
     }
 
     @Test
-    fun `NEXT_STEPS son movimientos legales que mantienen el nivel resoluble`() {
+    fun `NEXT_STEPS aplica una ruta completa que mantiene el nivel resoluble`() {
         val board = level20(mapOf(PuzzleColor.BLUE to BLUE_A))
         val h = hint(board, PuzzleColor.BLUE)!!
         assertEquals(HintKind.NEXT_STEPS, h.kind)
+        assertEquals(BLUE_A, h.cells.take(BLUE_A.size))
 
-        var current = board
-        for (cell in h.cells) {
-            val result = validate(current, h.color, cell)
-            assertTrue("$cell no es Extend: $result", result is ValidateMoveUseCase.Result.Extend)
-            current = current.withPath(h.color, (result as ValidateMoveUseCase.Result.Extend).newPath)
-        }
-        val after = solve(current, current.paths.filterValues { it.isNotEmpty() }, GetHintUseCase.DEFAULT_NODE_BUDGET)
+        val applied = board.withPath(h.color, h.cells)
+        val after = solve(applied, applied.paths.filterValues { it.isNotEmpty() }, GetHintUseCase.DEFAULT_NODE_BUDGET)
         assertTrue("tras aplicar la pista ya no hay solucion: $after", after is SolveResult.Solved)
     }
 
@@ -57,7 +56,7 @@ class GetHintUseCaseTest {
         val h = hint(level20(), preferred = null)
         assertNotNull(h)
         assertEquals(HintKind.NEXT_STEPS, h!!.kind)
-        assertTrue(h.cells.size in 1..3)
+        assertTrue(h.cells.size > 3)
         // Sin trazo previo la pista arranca en uno de los nodos de ese color.
         assertTrue(h.cells.first() in level20().nodesOf(h.color).map { it.cell })
     }
@@ -72,13 +71,23 @@ class GetHintUseCaseTest {
     @Test
     fun `REDO_COLOR prioriza el color preferido cuando un trazo bloquea (BLUE)`() {
         val h = hint(blockedBoard, preferred = PuzzleColor.BLUE)
-        assertEquals(Hint(PuzzleColor.BLUE, BLUE_A, HintKind.REDO_COLOR), h)
+        val expected = solve(blockedBoard, mapOf(PuzzleColor.GREEN to GREEN_B), GetHintUseCase.DEFAULT_NODE_BUDGET)
+        assertTrue(expected is SolveResult.Solved)
+        assertEquals(
+            Hint(PuzzleColor.BLUE, (expected as SolveResult.Solved).paths.getValue(PuzzleColor.BLUE), HintKind.REDO_COLOR),
+            h
+        )
     }
 
     @Test
     fun `REDO_COLOR prioriza el color preferido cuando un trazo bloquea (GREEN)`() {
         val h = hint(blockedBoard, preferred = PuzzleColor.GREEN)
-        assertEquals(Hint(PuzzleColor.GREEN, GREEN_B, HintKind.REDO_COLOR), h)
+        val expected = solve(blockedBoard, mapOf(PuzzleColor.BLUE to BLUE_A), GetHintUseCase.DEFAULT_NODE_BUDGET)
+        assertTrue(expected is SolveResult.Solved)
+        assertEquals(
+            Hint(PuzzleColor.GREEN, (expected as SolveResult.Solved).paths.getValue(PuzzleColor.GREEN), HintKind.REDO_COLOR),
+            h
+        )
     }
 
     @Test
@@ -88,11 +97,46 @@ class GetHintUseCaseTest {
             assertNotNull(h)
             assertEquals(HintKind.REDO_COLOR, h!!.kind)
             assertTrue(h.color == PuzzleColor.BLUE || h.color == PuzzleColor.GREEN)
-            assertEquals(blockedBoard.paths.getValue(h.color), h.cells)
+            val fixed = blockedBoard.paths.filterKeys { it != h.color }
+            val expected = solve(blockedBoard, fixed, GetHintUseCase.DEFAULT_NODE_BUDGET)
+            assertTrue(expected is SolveResult.Solved)
+            assertEquals((expected as SolveResult.Solved).paths.getValue(h.color), h.cells)
         }
     }
 
     // ---------- BudgetExceeded / sin pista ----------
+
+    @Test
+    fun `un color protegido no se propone para rehacer`() {
+        val result = hint.resolve(
+            blockedBoard,
+            preferred = PuzzleColor.BLUE,
+            protectedColors = setOf(PuzzleColor.BLUE)
+        )
+        assertTrue(result is HintResult.Found)
+        val found = (result as HintResult.Found).hint
+        assertEquals(PuzzleColor.GREEN, found.color)
+        assertEquals(HintKind.REDO_COLOR, found.kind)
+        val expected = solve(
+            blockedBoard,
+            mapOf(PuzzleColor.BLUE to BLUE_A),
+            GetHintUseCase.DEFAULT_NODE_BUDGET
+        )
+        assertTrue(expected is SolveResult.Solved)
+        assertEquals((expected as SolveResult.Solved).paths.getValue(PuzzleColor.GREEN), found.cells)
+    }
+
+    @Test
+    fun `un color protegido no se elige como siguiente pista`() {
+        val board = level20(mapOf(PuzzleColor.BLUE to BLUE_A))
+        val result = hint.resolve(
+            board,
+            preferred = PuzzleColor.BLUE,
+            protectedColors = setOf(PuzzleColor.BLUE)
+        )
+        assertTrue(result is HintResult.Found)
+        assertTrue((result as HintResult.Found).hint.color != PuzzleColor.BLUE)
+    }
 
     @Test
     fun `sin presupuesto no hay pista (BudgetExceeded) ni con trazos bloqueantes`() {
@@ -173,7 +217,7 @@ class GetHintUseCaseTest {
         // directo: NoSolution; rehacer BLUE (preferido): presupuesto; rehacer GREEN: resuelve.
         val solver = ScriptedSolver(listOf(SolveResult.NoSolution, SolveResult.BudgetExceeded, solvedResult()))
         val result = GetHintUseCase(solver).resolve(blockedBoard, PuzzleColor.BLUE)
-        assertEquals(HintResult.Found(Hint(PuzzleColor.GREEN, GREEN_B, HintKind.REDO_COLOR)), result)
+        assertEquals(HintResult.Found(Hint(PuzzleColor.GREEN, solvedPaths.getValue(PuzzleColor.GREEN), HintKind.REDO_COLOR)), result)
         assertEquals(3, solver.calls)
     }
 
