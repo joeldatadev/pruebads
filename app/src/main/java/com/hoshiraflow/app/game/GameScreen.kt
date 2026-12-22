@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -52,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -435,6 +438,36 @@ fun GameScreen(
                     }
 
                     if (timedModeType == null && !uiState.isLevelComplete && !uiState.timedFinished) {
+                        val connectedColorsInBoardOrder = board.nodes
+                            .map { it.color }
+                            .distinct()
+                            .filter { it in uiState.connectedColors }
+
+                        if (connectedColorsInBoardOrder.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                connectedColorsInBoardOrder.forEach { color ->
+                                    val locked = color in uiState.hintLockedColors
+                                    val colorLabel = color.name.lowercase()
+                                        .replaceFirstChar { it.uppercase() }
+                                    FilterChip(
+                                        selected = locked,
+                                        onClick = { viewModel.toggleHintColorLock(color) },
+                                        label = {
+                                            Text(if (locked) "🔒 $colorLabel" else "Proteger $colorLabel")
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                            }
+                        }
+
                         HintButton(
                             status = uiState.hintStatus,
                             onClick = { viewModel.requestHint() },
