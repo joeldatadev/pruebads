@@ -10,8 +10,7 @@ import com.hoshiraflow.domain.model.SolveResult
 
 class GetHintUseCase(
     private val solveBoardUseCase: SolveBoardUseCase = SolveBoardUseCase(),
-    private val nodeBudget: Int = DEFAULT_NODE_BUDGET,
-    private val stepCount: Int = 3
+    private val nodeBudget: Int = DEFAULT_NODE_BUDGET
 ) {
 
     /** Compatibilidad: solo la pista, o null si no hay (sin distinguir el motivo; ver [resolve]). */
@@ -25,28 +24,41 @@ class GetHintUseCase(
      * ([SolveResult.NoSolution]). Si el solver solo agotó el presupuesto, no se sabe si el trazo
      * bloquea, así que no se le dice al jugador que rehaga nada.
      */
-    fun resolve(board: Board, preferred: PuzzleColor?): HintResult {
+    fun resolve(
+        board: Board,
+        preferred: PuzzleColor?,
+        protectedColors: Set<PuzzleColor> = emptySet()
+    ): HintResult {
+        // Todos los trazos existentes se fijan en la búsqueda directa. Los colores protegidos
+        // tampoco se pueden elegir como candidatos a rehacer si el tablero está bloqueado.
         val baseFixed = board.paths.filterValues { it.isNotEmpty() }
 
         when (val direct = solveBoardUseCase(board, baseFixed, nodeBudget)) {
             is SolveResult.Solved -> {
-                val targetColor = pickColorForNextSteps(board, direct.paths, preferred)
-                    ?: return HintResult.NothingToHint
-                val currentPath = board.paths[targetColor].orEmpty()
+                val targetColor = pickColorForNextSteps(
+                    board = board,
+                    solvedPaths = direct.paths,
+                    preferred = preferred,
+                    protectedColors = protectedColors
+                ) ?: return HintResult.NothingToHint
                 val solvedPath = direct.paths[targetColor].orEmpty()
-                val nextCells = extractNextSteps(currentPath, solvedPath, stepCount)
-                if (nextCells.isEmpty()) return HintResult.NothingToHint
-                return HintResult.Found(Hint(targetColor, nextCells, HintKind.NEXT_STEPS))
+                if (solvedPath.isEmpty()) return HintResult.NothingToHint
+                return HintResult.Found(Hint(targetColor, solvedPath, HintKind.NEXT_STEPS))
             }
             SolveResult.BudgetExceeded -> return HintResult.BudgetExceeded
             SolveResult.NoSolution -> {
                 var inconclusive = false
-                for (color in buildRedoCandidates(board, preferred)) {
+                for (color in buildRedoCandidates(board, preferred, protectedColors)) {
+                    // Solo se relaja el color elegido; todos los demás, incluidos los protegidos,
+                    // permanecen fijos durante la nueva búsqueda.
                     val relaxed = baseFixed.filterKeys { it != color }
-                    when (solveBoardUseCase(board, relaxed, nodeBudget)) {
-                        is SolveResult.Solved -> return HintResult.Found(
-                            Hint(color, board.paths[color].orEmpty(), HintKind.REDO_COLOR)
-                        )
+                    when (val redo = solveBoardUseCase(board, relaxed, nodeBudget)) {
+                        is SolveResult.Solved -> {
+                            val solvedPath = redo.paths[color].orEmpty()
+                            if (solvedPath.isNotEmpty()) {
+                                return HintResult.Found(Hint(color, solvedPath, HintKind.REDO_COLOR))
+                            }
+                        }
                         SolveResult.BudgetExceeded -> inconclusive = true
                         SolveResult.NoSolution -> Unit
                     }
@@ -60,40 +72,29 @@ class GetHintUseCase(
     private fun pickColorForNextSteps(
         board: Board,
         solvedPaths: Map<PuzzleColor, List<Cell>>,
-        preferred: PuzzleColor?
+        preferred: PuzzleColor?,
+        protectedColors: Set<PuzzleColor>
     ): PuzzleColor? {
         fun hasRemainingSteps(color: PuzzleColor): Boolean {
+            if (color in protectedColors) return false
             val current = board.paths[color].orEmpty()
             val solved = solvedPaths[color].orEmpty()
-            return extractNextSteps(current, solved, stepCount).isNotEmpty()
+            return solved.isNotEmpty() && current != solved
         }
 
         if (preferred != null && hasRemainingSteps(preferred)) return preferred
         return board.nodes.map { it.color }.distinct().firstOrNull { hasRemainingSteps(it) }
     }
 
-    private fun extractNextSteps(
-        current: List<Cell>,
-        solved: List<Cell>,
-        limit: Int
-    ): List<Cell> {
-        if (solved.isEmpty()) return emptyList()
-        if (current.isEmpty()) return solved.take(limit)
-
-        val lastIndex = solved.indexOf(current.last())
-        if (lastIndex >= 0 && lastIndex + 1 < solved.size) {
-            return solved.subList(lastIndex + 1, minOf(solved.size, lastIndex + 1 + limit))
-        }
-
-        val currentSet = current.toHashSet()
-        return solved.filterNot { it in currentSet }.take(limit)
-    }
-
-    private fun buildRedoCandidates(board: Board, preferred: PuzzleColor?): List<PuzzleColor> {
+    private fun buildRedoCandidates(
+        board: Board,
+        preferred: PuzzleColor?,
+        protectedColors: Set<PuzzleColor>
+    ): List<PuzzleColor> {
         val activeColors = board.paths
             .filterValues { it.isNotEmpty() }
             .keys
-            .toList()
+            .filterNot { it in protectedColors }
         if (activeColors.isEmpty()) return emptyList()
 
         return buildList {
